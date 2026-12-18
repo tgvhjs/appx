@@ -5,7 +5,7 @@ import os, sys
 OUT = sys.argv[1]
 HELP = os.path.join(OUT, 'help')
 os.makedirs(HELP, exist_ok=True)
-VERSION = '2.9.4'
+VERSION = '2.9.5'
 
 CSS = r"""
 :root { --navy:#1f3a5f; --accent:#2f6fb2; --light:#eef3f9; --line:#d5dde8; --warn:#fff4e0; --ok:#e9f6ec; }
@@ -342,6 +342,7 @@ page('07-list.html', '목록 · 열 · 정렬 · 거르기', '보일 열 고르�
 <ul>
 <li>열 머리글(이름 · 형식 · 크기 …)을 클릭하면 그 기준으로 정렬합니다. 한 번 더 누르면 반대 순서입니다.</li>
 <li>폴더는 항상 파일보다 위에 나옵니다.</li>
+<li>이름 속 숫자는 Windows 탐색기처럼 수의 크기로 비교합니다. <code>파일1, 파일2, 파일10</code> 순서이고, <code>파일1, 파일10, 파일2</code>처럼 글자 순서로 섞이지 않습니다. 폴더 트리도 같습니다. 다른 열로 정렬할 때 값이 같은 항목끼리도 이 순서를 따릅니다.</li>
 </ul>
 
 <h2>보일 열 고르기</h2>

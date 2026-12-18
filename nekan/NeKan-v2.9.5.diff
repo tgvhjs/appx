@@ -1,0 +1,127 @@
+--- NeKan-v2.9.4
++++ NeKan-v2.9.5
+@@ -1,11 +1,11 @@
+ #requires -Version 5.1
+-# 네칸 v2.9.4 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
++# 네칸 v2.9.5 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
+ # -SelfTest 옵션은 설정을 저장하거나 폴더를 조회하지 않고 화면 구성을 점검합니다.
+ #
+ # ──────────────────────────────────────────────────────────────
+ #  이 파일을 받은 분께 · 실행 방법 (설치 과정 없음)
+ # ──────────────────────────────────────────────────────────────
+-#  1. 파일 이름 끝의 .txt를 .ps1로 바꿉니다.  예) NeKan-v2.9.4.txt → NeKan-v2.9.4.ps1
++#  1. 파일 이름 끝의 .txt를 .ps1로 바꿉니다.  예) NeKan-v2.9.5.txt → NeKan-v2.9.5.ps1
+ #     확장자가 안 보이면 탐색기 위쪽 '보기' → '표시' → '파일 확장명'을 켭니다.
+ #     (Windows 10은 '보기' 탭의 '파일 확장명' 체크)
+ #  2. 받은 파일을 오른쪽 클릭 → 속성 → 아래쪽 '차단 해제'가 있으면 체크 → 확인
+@@ -991,6 +991,24 @@
+     }
+ }
+ 
++# 이름 비교용 열쇠: 숫자 덩어리를 20자리로 맞춰 Windows 탐색기처럼 2 < 10 이 되게 한다.
++# (앞의 0은 무시되어 01과 1은 같은 순서로 본다. 21자리 이상 숫자는 뒤 20자리만 비교한다.)
++function Get-NKNatKeys {
++    param([string[]]$Names)
++    [string[]]@($Names -replace '(\d+)', '00000000000000000000$1' -replace '(?<!\d)\d*?(\d{20})(?!\d)', '$1')
++}
++
++# 행들을 이름의 숫자 크기 순으로 정렬해 배열로 돌려준다.
++function Sort-NKByName {
++    param([object[]]$Items, [switch]$Descending)
++    if (!$Items -or $Items.Length -lt 2) { return ,[object[]]@($Items) }
++    $keys = Get-NKNatKeys ([string[]]@(foreach ($r in $Items) { [string]$r.Name }))
++    $arr = [object[]]$Items.Clone()
++    [Array]::Sort([Array]$keys, [Array]$arr, [Collections.IComparer][StringComparer]::CurrentCultureIgnoreCase)
++    if ($Descending) { [Array]::Reverse($arr) }
++    return ,$arr
++}
++
+ function Test-NKDocument {
+     param([string]$Path)
+     $Path -match '\.(pdf|txt|csv|docx|xlsx|pptx|hwp|hwpx|png|jpg|jpeg|gif|bmp|tif|tiff)\z'
+@@ -1655,7 +1673,7 @@
+     Initialize-NKShellInfo
+     $script:NKForm = [Windows.Forms.Form]::new()
+     $f = $script:NKForm
+-    $f.Text = '네칸 NeKan 2.9.4'
++    $f.Text = '네칸 NeKan 2.9.5'
+     $f.Font = [Drawing.Font]::new('맑은 고딕',9)
+     $f.StartPosition = 'CenterScreen'
+     $f.MinimumSize = [Drawing.Size]::new(760,540)
+@@ -1955,13 +1973,28 @@
+     if ($v.SortColumn -ge $script:NKColumns.Count) { $v.SortColumn = 0 }
+     $column = $script:NKColumns[$v.SortColumn].Key
+     $sortKey = if ($column -eq 'Type') { @{Expression={ (Get-NKKind $_.Name $_.IsDir).Type };Descending=$v.Descending} } else { @{Expression=$column;Descending=$v.Descending} }
+-    $sorted = $Rows | Where-Object {
++    $shown = @($Rows | Where-Object {
+         if ($null -eq $_) { return $false }
+         foreach ($word in $terms) {
+             if ($_.Name.IndexOf($word,[StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
+         }
+         return $true
+-    } | Sort-Object @{Expression='IsDir';Descending=$true},$sortKey,Name
++    })
++    # 이름은 Windows 탐색기처럼 숫자를 수의 크기로 비교한다(1, 2, 10 순서). 폴더가 먼저 온다.
++    $sorted = [Collections.Generic.List[object]]::new()
++    if ($column -eq 'Name') {
++        foreach ($group in $true,$false) {
++            $part = [object[]]@(foreach ($r in $shown) { if ([bool]$r.IsDir -eq $group) { $r } })
++            if ($part.Length) { $sorted.AddRange([object[]](Sort-NKByName $part -Descending:$v.Descending)) }
++        }
++    } elseif ($shown.Count) {
++        # 같은 값끼리는 이름의 숫자 크기 순서를 따른다.
++        $nat = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
++        $names = [string[]]@(foreach ($r in $shown) { [string]$r.Name })
++        $keys = Get-NKNatKeys $names
++        for ($j = 0; $j -lt $names.Length; $j++) { $nat[$names[$j]] = $keys[$j] }
++        $sorted.AddRange([object[]]@($shown | Sort-Object @{Expression='IsDir';Descending=$true},$sortKey,@{Expression={ $nat[[string]$_.Name] }},Name))
++    }
+     $items = [Collections.Generic.List[Windows.Forms.ListViewItem]]::new()
+     foreach ($r in $sorted) {
+         $size = ''
+@@ -2177,12 +2210,17 @@
+     $Info.Ready = $true
+ }
+ 
++function Compare-NKTreeText([string]$A, [string]$B) {
++    $k = Get-NKNatKeys $A,$B
++    $script:NKTreeCompare.Compare($k[0], $k[1])
++}
++
+ function Add-NKTreeChildSorted($Parent, $Child) {
+     $nodes = $Parent.Nodes
+     for ($j = $nodes.Count - 1; $j -ge 0; $j--) { if (!$nodes[$j].Name) { $nodes.RemoveAt($j) } }
+     $pos = $nodes.Count
+     for ($j = 0; $j -lt $nodes.Count; $j++) {
+-        if ($script:NKTreeCompare.Compare($nodes[$j].Text, $Child.Text) -gt 0) { $pos = $j; break }
++        if ((Compare-NKTreeText $nodes[$j].Text $Child.Text) -gt 0) { $pos = $j; break }
+     }
+     $nodes.Insert($pos, $Child)
+ }
+@@ -2250,7 +2288,7 @@
+     $arr = @($Names | Where-Object { $_ })
+     if ($arr.Count -gt $script:NKTreeLimit) { $arr = $arr[0..($script:NKTreeLimit - 1)]; $More = $true }
+     $arr = [string[]]$arr
+-    [Array]::Sort($arr, $script:NKTreeCompare)
++    if ($arr.Length -gt 1) { [Array]::Sort([Array](Get-NKNatKeys $arr), [Array]$arr, [Collections.IComparer]$script:NKTreeCompare) }
+     $base = $Node.Tag.Path.TrimEnd('\')
+     $existing = @($Node.Nodes | Where-Object { $_.Name })
+     # 이미 같은 목록이면 건드리지 않는다.
+@@ -2273,7 +2311,7 @@
+     foreach ($c in $existing) {
+         if ($wanted.Contains($c.Name) -or !(Test-NKTreeOnPath $Info.Path $c.Name)) { continue }
+         $pos = $list.Count
+-        for ($j = 0; $j -lt $list.Count; $j++) { if ($script:NKTreeCompare.Compare($list[$j].Text, $c.Text) -gt 0) { $pos = $j; break } }
++        for ($j = 0; $j -lt $list.Count; $j++) { if ((Compare-NKTreeText $list[$j].Text $c.Text) -gt 0) { $pos = $j; break } }
+         $list.Insert($pos, $c)
+     }
+     if ($More) {
+@@ -2487,7 +2525,7 @@
+ - 이름 바꾸기 : F2를 누르면 목록에서 바로 고칩니다. Enter 확정, Esc 취소
+ - 칸마다 있는 작은 버튼 : 새 폴더 · 붙여넣기 · 이름 바꾸기 · 삭제 · 더 보기
+ - 목록 거르기 : F3을 누르고 글자를 입력합니다. 띄어 쓴 단어는 모두 들어간 이름만 남깁니다
+-- 정렬 : 이름 · 형식 · 크기 같은 열 머리글을 클릭합니다. 한 번 더 누르면 반대 순서
++- 정렬 : 이름 · 형식 · 크기 같은 열 머리글을 클릭합니다. 한 번 더 누르면 반대 순서. 이름 속 숫자는 크기 순(1, 2, 10)
+ - 보일 열 고르기 : 열 머리글을 오른쪽 클릭합니다
+ - Windows 탐색기로 보기 : 파일이나 폴더를 오른쪽 클릭 → 탐색기에서 열기 / 탐색기에서 위치 열기
+ - 바로가기 : 폴더 · 문서 바로가기만 두 번 클릭으로 엽니다. 프로그램 바로가기는 보안상 탐색기에서 여세요
