@@ -1,0 +1,46 @@
+--- NeKan-v2.9.1.ps1
++++ NeKan-v2.9.2.ps1
+@@ -1,11 +1,11 @@
+ #requires -Version 5.1
+-# 네칸 v2.9.1 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
++# 네칸 v2.9.2 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
+ # -SelfTest 옵션은 설정을 저장하거나 폴더를 조회하지 않고 화면 구성을 점검합니다.
+ #
+ # ──────────────────────────────────────────────────────────────
+ #  이 파일을 받은 분께 · 실행 방법 (설치 과정 없음)
+ # ──────────────────────────────────────────────────────────────
+-#  1. 파일 이름 끝의 .txt를 .ps1로 바꿉니다.  예) NeKan-v2.9.1.txt → NeKan-v2.9.1.ps1
++#  1. 파일 이름 끝의 .txt를 .ps1로 바꿉니다.  예) NeKan-v2.9.2.txt → NeKan-v2.9.2.ps1
+ #     확장자가 안 보이면 탐색기 위쪽 '보기' → '표시' → '파일 확장명'을 켭니다.
+ #     (Windows 10은 '보기' 탭의 '파일 확장명' 체크)
+ #  2. 받은 파일을 오른쪽 클릭 → 속성 → 아래쪽 '차단 해제'가 있으면 체크 → 확인
+@@ -1648,7 +1648,7 @@
+     Initialize-NKShellInfo
+     $script:NKForm = [Windows.Forms.Form]::new()
+     $f = $script:NKForm
+-    $f.Text = '네칸 NeKan 2.9.1'
++    $f.Text = '네칸 NeKan 2.9.2'
+     $f.Font = [Drawing.Font]::new('맑은 고딕',9)
+     $f.StartPosition = 'CenterScreen'
+     $f.MinimumSize = [Drawing.Size]::new(760,540)
+@@ -4151,6 +4151,20 @@
+             if ($e.Button -eq 'Left') { Invoke-NKCommand AddTab $index }
+             elseif ($e.Button -eq 'Right') { Invoke-NKExtra NewTabMenu $index @() }
+         } catch { Set-NKNotice $_.Exception.Message }
++    })
++    # Windows 탭 컨트롤은 탭이 없는 빈 곳의 클릭을 자기가 받지 않고 아래(부모 패널)로 넘긴다.
++    # 그래서 탭 줄 빈 곳 클릭은 부모 패널에서 받아, 그 위치가 탭 줄 안이면 새 탭을 연다.
++    $View.Tabs.Parent.add_MouseDown({
++        param($sender,$e)
++        try {
++            $tabs = $null
++            foreach ($c in $sender.Controls) { if ($c -is [Windows.Forms.TabControl]) { $tabs = $c; break } }
++            if (!$tabs -or !$tabs.Bounds.Contains($e.Location)) { return }
++            $index = Get-NKControlIndex $sender
++            Set-NKActive $index
++            if ($e.Button -eq 'Left') { Invoke-NKCommand AddTab $index }
++            elseif ($e.Button -eq 'Right') { Invoke-NKExtra NewTabMenu $index @() }
++        } catch { Set-NKNotice $_.Exception.Message }
+     })
+     $list = $View.List
+     $list.ContextMenuStrip = $script:NKListMenu
