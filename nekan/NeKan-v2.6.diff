@@ -1,0 +1,278 @@
+--- NeKan-v2.5.ps1
++++ NeKan-v2.6.ps1
+@@ -1,5 +1,5 @@
+ ﻿#requires -Version 5.1
+-# 네칸 v2.5 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
++# 네칸 v2.6 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
+ # -SelfTest 옵션은 설정을 저장하거나 폴더를 조회하지 않고 화면 구성을 점검합니다.
+ param([switch]$SelfTest)
+ $script:NKScriptPath = $PSCommandPath
+@@ -86,6 +86,7 @@
+     [pscustomobject]@{
+         Count = 4; Layout = '4G'; Variants = @{ 1='1'; 2='2COL'; 3='3L'; 4='4G' }; Active = 0; Panes = $panes; Splits = @{}
+         NewTab = 'Current'; NewTabPath = ''; Tree = 'Shared'; TreeWidth = 220; PaneTreeWidth = 170
++        ColumnHidden = [string[]]@(); ColumnWidths = @{}
+     }
+ }
+ 
+@@ -189,8 +190,29 @@
+     if ($prop -and $prop.Value -is [string] -and $prop.Value -in 'Off','Shared','Pane') { $tree = $prop.Value }
+     $treeWidth = Get-NKSessionInt $data 'treeWidth' 220 120 600
+     $paneTreeWidth = Get-NKSessionInt $data 'paneTreeWidth' 170 80 400
++    $columnKeys = @($script:NKColumns | ForEach-Object { $_.Key })
++    $hidden = [Collections.Generic.List[string]]::new()
++    $colWidths = @{}
++    $prop = $data.PSObject.Properties['columns']
++    if ($prop -and $null -ne $prop.Value) {
++        $h = $prop.Value.PSObject.Properties['hidden']
++        if ($h -and $null -ne $h.Value) {
++            foreach ($k in @($h.Value)) {
++                if ($k -is [string] -and $k -ne 'Name' -and $columnKeys -contains $k -and !$hidden.Contains($k)) { $hidden.Add($k) }
++            }
++        }
++        $w = $prop.Value.PSObject.Properties['widths']
++        if ($w -and $null -ne $w.Value) {
++            foreach ($p in $w.Value.PSObject.Properties) {
++                if ($columnKeys -notcontains $p.Name) { continue }
++                $n = Get-NKSessionInt $w.Value $p.Name -1 30 1000
++                if ($n -gt 0) { $colWidths[$p.Name] = $n }
++            }
++        }
++    }
+     [pscustomobject]@{ Count = $count; Layout = $layout; Variants = $variants; Active = $active; Panes = $panes; Splits = $splits
+-        NewTab=$newTab; NewTabPath=$newTabPath; Tree=$tree; TreeWidth=$treeWidth; PaneTreeWidth=$paneTreeWidth }
++        NewTab=$newTab; NewTabPath=$newTabPath; Tree=$tree; TreeWidth=$treeWidth; PaneTreeWidth=$paneTreeWidth
++        ColumnHidden = [string[]]$hidden.ToArray(); ColumnWidths = $colWidths }
+ }
+ 
+ function Set-NKSessionLayout($Session,[string]$Id) {
+@@ -241,10 +263,13 @@
+     foreach ($n in 1..4) { $variants["$n"] = [string]$Session.Variants[$n] }
+     $splits = @{}
+     foreach ($key in $Session.Splits.Keys) { $splits["$key"] = @($Session.Splits[$key]) }
++    $colWidths = @{}
++    foreach ($key in $Session.ColumnWidths.Keys) { $colWidths["$key"] = [int]$Session.ColumnWidths[$key] }
+     ConvertTo-Json -InputObject @{
+         count = $Session.Count; active = $Session.Active; panes = @($panes)
+         layout = $Session.Layout; variants = $variants; splits = $splits
+         newTab = [string]$Session.NewTab; newTabPath = [string]$Session.NewTabPath; tree = [string]$Session.Tree; treeWidth = [int]$Session.TreeWidth; paneTreeWidth = [int]$Session.PaneTreeWidth
++        columns = @{ hidden = @($Session.ColumnHidden); widths = $colWidths }
+         paneOrder = 2
+     } -Depth 6 -ErrorAction Stop
+ }
+@@ -1394,6 +1419,26 @@
+         $view.SortColumn = $eventArgs.Column
+         Show-NKRows $view.Index $view.Rows $view.Message
+     })
++    $list.add_ColumnWidthChanging({
++        param($sender,$e)
++        if ($script:NKColumnSync) { return }
++        try {
++            if ($script:NKSession.ColumnHidden -contains $script:NKColumns[$e.ColumnIndex].Key) { $e.Cancel = $true; $e.NewWidth = 0 }
++        } catch { }
++    })
++    $list.add_ColumnWidthChanged({
++        param($sender,$e)
++        if ($script:NKColumnSync) { return }
++        try {
++            $key = $script:NKColumns[$e.ColumnIndex].Key
++            if ($script:NKSession.ColumnHidden -contains $key) { return }
++            $w = $sender.Columns[$e.ColumnIndex].Width
++            if ($w -lt 30) { return }
++            $script:NKSession.ColumnWidths[$key] = [int][Math]::Min(1000, $w)
++            Set-NKDirty
++            Update-NKColumns
++        } catch { Set-NKNotice $_.Exception.Message }
++    })
+     $filter.add_TextChanged({
+         if (!$script:NKRendering) {
+             $view = $script:NKViews[$this.Tag]
+@@ -1488,6 +1533,17 @@
+             SendMessage(edit, 0xB1, IntPtr.Zero, new IntPtr(length));
+             return true;
+         }
++        [StructLayout(LayoutKind.Sequential)]
++        struct RECT { public int Left, Top, Right, Bottom; }
++        [DllImport("user32.dll")]
++        static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
++        public static int HeaderHeight(IntPtr list) {
++            IntPtr header = SendMessage(list, 0x101F, IntPtr.Zero, IntPtr.Zero);
++            if (header == IntPtr.Zero) return 0;
++            RECT r;
++            if (!GetWindowRect(header, out r)) return 0;
++            return r.Bottom - r.Top;
++        }
+     }
+ }
+ '@
+@@ -1571,7 +1627,7 @@
+     Initialize-NKShellInfo
+     $script:NKForm = [Windows.Forms.Form]::new()
+     $f = $script:NKForm
+-    $f.Text = '네칸 NeKan 2.5'
++    $f.Text = '네칸 NeKan 2.6'
+     $f.Font = [Drawing.Font]::new('맑은 고딕',9)
+     $f.StartPosition = 'CenterScreen'
+     $f.MinimumSize = [Drawing.Size]::new(760,540)
+@@ -1657,6 +1713,7 @@
+     $script:NKTreeHost.Width = $script:NKSession.TreeWidth
+     $script:NKTreeHost.Visible = $script:NKTreeSplitter.Visible = ($script:NKSession.Tree -eq 'Shared')
+     foreach ($v in $script:NKViews) { $v.TreeInfo.Tree.Width = $script:NKSession.PaneTreeWidth; $v.TreeInfo.Tree.Visible = $v.TreeSplitter.Visible = ($script:NKSession.Tree -eq 'Pane') }
++    Update-NKColumns
+     foreach ($i in 0..3) { Update-NKHeader $i }
+ }
+ 
+@@ -1807,6 +1864,59 @@
+     } finally { $script:NKRendering = $false }
+ }
+ 
++$script:NKColumnSync = $false
++
++function Get-NKColumnWidth([string]$Key) {
++    if ($script:NKSession.ColumnHidden -contains $Key) { return 0 }
++    if ($script:NKSession.ColumnWidths.ContainsKey($Key)) { return [int]$script:NKSession.ColumnWidths[$Key] }
++    return [int]($script:NKColumns | Where-Object { $_.Key -eq $Key }).Width
++}
++
++# 세션의 열 설정을 모든 칸에 적용한다. 숨긴 열로 정렬 중이면 이름 정렬로 돌린다.
++function Update-NKColumns {
++    $script:NKColumnSync = $true
++    try {
++        foreach ($v in $script:NKViews) {
++            for ($j = 0; $j -lt $script:NKColumns.Count; $j++) {
++                $w = Get-NKColumnWidth $script:NKColumns[$j].Key
++                if ($v.List.Columns[$j].Width -ne $w) { $v.List.Columns[$j].Width = $w }
++            }
++            if ($script:NKSession.ColumnHidden -contains $script:NKColumns[$v.SortColumn].Key) {
++                $v.SortColumn = 0
++                $v.Descending = $false
++                if ($null -ne $v.Rows) { Show-NKRows $v.Index $v.Rows $v.Message }
++            }
++        }
++    } finally { $script:NKColumnSync = $false }
++}
++
++function Set-NKColumnVisible([string]$Key, [bool]$Visible) {
++    if ($Key -eq 'Name' -or @($script:NKColumns | ForEach-Object { $_.Key }) -notcontains $Key) { return }
++    $list = [Collections.Generic.List[string]]::new()
++    foreach ($k in $script:NKSession.ColumnHidden) { if ($k -ne $Key) { $list.Add($k) } }
++    if (!$Visible) { $list.Add($Key) }
++    $script:NKSession.ColumnHidden = [string[]]$list.ToArray()
++    Set-NKDirty
++    Update-NKColumns
++}
++
++function Reset-NKColumns {
++    $script:NKSession.ColumnHidden = [string[]]@()
++    $script:NKSession.ColumnWidths = @{}
++    Set-NKDirty
++    Update-NKColumns
++}
++
++# 목록 위쪽 열 머리글의 높이(클라이언트 좌표). 머리글 오른쪽 클릭을 가려내는 데 쓴다.
++function Get-NKHeaderHeight($List) {
++    if ((Initialize-NKListEdit) -and [NeKan.ListEdit].GetMethod('HeaderHeight')) {
++        $h = [NeKan.ListEdit]::HeaderHeight($List.Handle)
++        if ($h -gt 0) { return $h }
++    }
++    if ($List.Items.Count -and $List.TopItem) { return $List.GetItemRect($List.TopItem.Index).Top }
++    return $List.Font.Height + 10
++}
++
+ function Show-NKRows($Index,$Rows,$Message) {
+     $v = $script:NKViews[$Index]
+     $v.FilterTimer.Stop()
+@@ -2672,6 +2782,8 @@
+                     'View' { $script:NKViews[$idx].List.View = $target }
+                     'NewTab' { Set-NKNewTabMode $target }
+                     'Tree' { Set-NKTreeMode $target }
++                    'Column' { Set-NKColumnVisible $target ($script:NKSession.ColumnHidden -contains $target) }
++                    'ColumnReset' { Reset-NKColumns }
+                     'Send' {
+                         if (!$target) {
+                             $picker = [Windows.Forms.FolderBrowserDialog]::new()
+@@ -2711,6 +2823,16 @@
+     }
+ }
+ 
++function Add-NKColumnItems($Items, $Context) {
++    foreach ($c in $script:NKColumns) {
++        $item = Add-NKExtraItem $Items $c.Text Column $c.Key $Context
++        $item.Checked = $script:NKSession.ColumnHidden -notcontains $c.Key
++        if ($c.Key -eq 'Name') { $item.Enabled = $false }
++    }
++    [void]$Items.Add([Windows.Forms.ToolStripSeparator]::new())
++    [void](Add-NKExtraItem $Items '열 표시 · 너비 기본값으로' ColumnReset $null $Context)
++}
++
+ function Invoke-NKExtra {
+     param($Action,$Index,$Paths)
+     if ($Action -eq 'MultiOpen') { Show-NKMultiOpen $Index; return }
+@@ -2742,6 +2864,7 @@
+ Ctrl+Shift+N / F2 / Delete    새 폴더 / 이름 변경 / 삭제
+ 이름은 목록에서 바로 고칩니다. Enter 확정 · Esc 취소. 새 폴더는 만든 뒤 바로 이름을 고칠 수 있습니다.
+ 
++열 머리글(이름 · 형식 · 크기 …)을 클릭하면 정렬, 오른쪽 클릭하면 표시할 열을 고릅니다. 너비를 끌어 바꾸면 모든 칸에 저장됩니다.
+ 탭 줄의 빈 곳을 클릭하면 새 탭이 열립니다. 오른쪽 클릭(또는 + 버튼 오른쪽 클릭, 보기 메뉴)으로 새 탭에 보여줄 폴더를 고릅니다.
+ 폴더 트리 버튼으로 공통 트리(맨 왼쪽, 선택한 칸을 따라감)나 칸별 트리를 켜고 끕니다.
+ 트리에서 폴더를 클릭하면 그 칸이 바로 이동하고, 가운데 버튼은 새 탭으로 엽니다. 오른쪽 클릭 메뉴로 새로 고칠 수 있습니다.
+@@ -2814,8 +2937,11 @@
+                 Add-NKNewTabItems $sub.DropDownItems $ctx
+                 $sub = Add-NKExtraItem $items '폴더 트리' $null $null $ctx
+                 Add-NKTreeItems $sub.DropDownItems $ctx
++                $sub = Add-NKExtraItem $items '표시할 열' $null $null $ctx
++                Add-NKColumnItems $sub.DropDownItems $ctx
+             }
+             'Tree' { Add-NKTreeItems $items $ctx }
++            'Columns' { Add-NKColumnItems $items $ctx }
+             'NewTabMenu' {
+                 [void](Add-NKExtraItem $items '새 탭 열기' Tab (Get-NKNewTabPath $Index) $ctx)
+                 [void]$items.Add([Windows.Forms.ToolStripSeparator]::new())
+@@ -6045,6 +6171,22 @@
+         $item.Tag = $key
+         $item.add_Click({ try { Invoke-NKCommand $this.Tag } catch { Set-NKNotice $_.Exception.Message } })
+     }
++    $menu.add_Opening({
++        param($sender,$e)
++        try {
++            $list = $sender.SourceControl
++            if ($list -isnot [Windows.Forms.ListView] -or $list.View -ne 'Details') { return }
++            $pt = $list.PointToClient([Windows.Forms.Cursor]::Position)
++            if ($pt.Y -lt 0 -or $pt.Y -ge (Get-NKHeaderHeight $list)) { return }
++            $e.Cancel = $true
++            $script:NKColumnMenuIndex = Get-NKControlIndex $list
++            Set-NKActive $script:NKColumnMenuIndex
++            # 열리던 메뉴의 처리 중에 다른 메뉴를 띄우지 않도록 한 박자 미룬다.
++            [void]$script:NKForm.BeginInvoke([Action]{
++                try { Invoke-NKExtra Columns $script:NKColumnMenuIndex @() } catch { Set-NKNotice $_.Exception.Message }
++            })
++        } catch { Set-NKNotice $_.Exception.Message }
++    })
+     return $menu
+ }
+ 
+@@ -6503,6 +6645,24 @@
+             if ($null -ne (Rename-NKItem 'C:\NeKan-Test\a.txt' '   ')) { throw '빈 이름 바꾸기 오류' }
+             foreach ($tb in $script:NKViews[0].PaneTools) { if (!$tb.Tag) { throw '칸 버튼 오류' } }
+             if ($script:NKViews[0].PaneTools.Count -ne 5) { throw '칸 버튼 수 오류' }
++            $cols = ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 2; active = 0; panes = $legacyPanes; columns = @{ hidden = @('Size', 'Name', 'XX', 'Size'); widths = @{ Type = 5000; Created = 'x'; Bad = 100; Modified = 140 } } } -Depth 6)
++            if (($cols.ColumnHidden -join ',') -ne 'Size' -or $cols.ColumnWidths['Type'] -ne 1000 -or $cols.ColumnWidths.ContainsKey('Created') -or $cols.ColumnWidths.ContainsKey('Bad') -or $cols.ColumnWidths['Modified'] -ne 140) { throw '열 설정 읽기 오류' }
++            $none = ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 2; active = 0; panes = $legacyPanes } -Depth 6)
++            if ($none.ColumnHidden.Count -ne 0 -or $none.ColumnWidths.Count -ne 0) { throw '열 설정 기본값 오류' }
++            $script:NKViews[0].SortColumn = 3
++            Set-NKColumnVisible 'Modified' $false
++            if ($script:NKViews[0].List.Columns[3].Width -ne 0 -or $script:NKViews[0].SortColumn -ne 0) { throw '열 숨기기 오류' }
++            Set-NKColumnVisible 'Name' $false
++            if ($script:NKViews[1].List.Columns[0].Width -eq 0) { throw '이름 열 숨김 방지 오류' }
++            $session.ColumnWidths['Type'] = 150
++            Update-NKColumns
++            if ($script:NKViews[2].List.Columns[1].Width -ne 150) { throw '열 너비 적용 오류' }
++            $back = ConvertFrom-NKSessionJson (ConvertTo-NKSessionJson $session)
++            if (($back.ColumnHidden -join ',') -ne 'Modified' -or $back.ColumnWidths['Type'] -ne 150) { throw '열 설정 저장 오류' }
++            Set-NKColumnVisible 'Modified' $true
++            if ($script:NKViews[0].List.Columns[3].Width -ne 125) { throw '열 다시 표시 오류' }
++            Reset-NKColumns
++            if ($script:NKViews[0].List.Columns[1].Width -ne 120) { throw '열 기본값 복원 오류' }
+             $session.Splits = @{}
+             Set-NKSessionLayout $session '4G'
+             Set-NKLayout
