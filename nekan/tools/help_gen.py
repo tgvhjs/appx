@@ -5,7 +5,7 @@ import os, sys
 OUT = sys.argv[1]
 HELP = os.path.join(OUT, 'help')
 os.makedirs(HELP, exist_ok=True)
-VERSION = '2.9'
+VERSION = '2.9.1'
 
 CSS = r"""
 :root { --navy:#1f3a5f; --accent:#2f6fb2; --light:#eef3f9; --line:#d5dde8; --warn:#fff4e0; --ok:#e9f6ec; }
@@ -399,8 +399,15 @@ page('08-search.html', '검색과 FindAll', '네 가지 찾기 방법과 FindAll
 <li><kbd>F4</kbd>를 누르거나 위쪽 <b>FindAll 창</b> 버튼을 누릅니다. 별도 창이라 처음에는 뜨기까지 몇 초 걸립니다.</li>
 <li>처음 열면 이 컴퓨터의 드라이브가 모두 검색 범위로 잡히고, 색인이 배경에서 만들어집니다. 진행 상황은 창 아래쪽에 나옵니다. 그동안에도 검색할 수 있습니다. (자동 방식에서는 색인이 없는 곳을 직접 뒤져서 찾습니다.)</li>
 <li>색인은 <b>FindAll 창이 열려 있는 동안에만</b> 만들어집니다. 다 될 때까지 창을 닫지 말고 최소화해 두세요. 도중에 닫으면 만들던 것은 버리고, 다음에 FindAll 창을 열 때 다시 만듭니다. (이미 만든 색인은 그대로 남습니다.)</li>
-<li>다 만든 뒤에는 FindAll 창을 닫아도 네칸의 <b>색인</b>(<kbd>Ctrl</kbd>+<kbd>F</kbd>)으로 바로 찾을 수 있습니다. 색인이 오래되면 FindAll 창을 열 때 알아서 새로 만듭니다.</li>
+<li>다 만든 뒤에는 FindAll 창을 닫아도 네칸의 <b>색인</b>(<kbd>Ctrl</kbd>+<kbd>F</kbd>)으로 바로 찾을 수 있습니다. 색인이 오래되면(기본 4시간) FindAll 창이 열려 있을 때 알아서 새로 만듭니다.</li>
 </ol>
+
+<h2>색인을 늘 새것으로 두기 (선택)</h2>
+<p>색인은 FindAll 창이 열려 있을 때만 새로 고쳐집니다. 신경 쓰지 않고 늘 새것으로 두려면 위쪽 <b>보기 → FindAll 창을 네칸과 함께 열기 (최소화 · 색인 갱신용)</b>를 켜세요. 네칸을 켤 때마다 FindAll이 작업 표시줄에 최소화된 채로 함께 열립니다. 켜는 순간에도 바로 하나 띄웁니다.</p>
+<ul>
+<li>FindAll이 따로 떠 있는 만큼 메모리를 조금 더 씁니다. 필요 없으면 같은 메뉴를 다시 눌러 끄세요.</li>
+<li>네칸을 닫아도 FindAll은 닫히지 않습니다. 퇴근할 때는 FindAll 창도 닫으세요.</li>
+</ul>
 <div class="box warn">
 <p><b>네트워크 드라이브가 크면 첫 색인이 오래 걸릴 수 있습니다.</b> 필요 없는 드라이브는 FindAll 창 왼쪽 아래 <b>범위 설정 (이름·우선순위·색인)…</b>에서 색인을 끄거나 우선순위를 낮추세요.</p>
 </div>
@@ -516,7 +523,7 @@ page('10-settings.html', '설정 저장과 초기화', '무엇이 어디에 저�
 <p>설정은 프로그램 폴더가 아니라 <b>사용자 계정</b>에 저장됩니다. 그래서 파일을 옮기거나 새 버전으로 바꿔도 설정이 이어집니다.</p>
 <table>
 <tr><th>파일</th><th>내용</th></tr>
-<tr><td><code>%LOCALAPPDATA%\\NeKan\\session.json</code></td><td>칸 · 탭 · 배치 · 트리 · 열 설정</td></tr>
+<tr><td><code>%LOCALAPPDATA%\\NeKan\\session.json</code></td><td>칸 · 탭 · 배치 · 트리 · 열 설정, FindAll 함께 열기</td></tr>
 <tr><td><code>%LOCALAPPDATA%\\NeKan\\favorites.json</code></td><td>즐겨찾기 목록</td></tr>
 <tr><td><code>%LOCALAPPDATA%\\NeKan\\NeKan.ico</code></td><td>작업 표시줄 · 바로 가기 아이콘 (지워도 다시 만들어집니다)</td></tr>
 <tr><td><code>%LOCALAPPDATA%\\NeKan\\help\\</code></td><td>자세한 도움말을 열 때 풀어 놓는 문서 (지워도 다시 만들어집니다)</td></tr>
@@ -575,7 +582,7 @@ page('11-trouble.html', '문제 해결', '실행이 안 될 때, 이상하게 �
 <tr><td>Windows 바로 가기가 트리에 안 나옴</td><td>Windows 탐색기의 빠른 액세스를 읽지 못한 경우입니다. 트리를 오른쪽 클릭 → <b>트리 처음부터 다시 만들기</b>를 누르세요.</td></tr>
 <tr><td>열 머리글 오른쪽 클릭에서 파일 메뉴가 뜸</td><td>도구 줄 <b>보기 → 표시할 열</b>을 쓰세요. 같은 기능입니다.</td></tr>
 <tr><td>색인 검색 결과가 없음 · '아직 FindAll 색인이 없습니다'</td><td>색인을 아직 만들지 않았습니다. <kbd>F4</kbd>로 FindAll 창을 열어 두면 배경에서 만듭니다. 급하면 <b>하위 검색</b>을 쓰세요. → <a href="08-search.html">검색과 FindAll</a></td></tr>
-<tr><td><kbd>F4</kbd>를 눌러도 FindAll 창이 안 뜸</td><td>처음에는 몇 초 걸립니다. 10초쯤 지나도 안 뜨면 다시 누르세요. 그래도 안 되면 <code>%LOCALAPPDATA%\\NeKan\\FindAll.ps1</code>을 오른쪽 클릭 → <b>PowerShell에서 실행</b>으로 띄워 나오는 오류 문구를 확인하세요.</td></tr>
+<tr><td><kbd>F4</kbd>를 눌러도 FindAll 창이 안 뜸 · 'FindAll 창이 15초 안에 뜨지 않았습니다' · '시작되자마자 끝났습니다'</td><td>보안 정책이 네칸에서 PowerShell을 새로 띄우는 것을 막았을 수 있습니다. 이때도 FindAll은 따로 쓸 수 있습니다. <code>%LOCALAPPDATA%\\NeKan\\FindAll.ps1</code>을 오른쪽 클릭 → <b>PowerShell에서 실행</b>으로 띄워 쓰세요. 그렇게 해도 안 뜨면 나오는 오류 문구를 확인하세요.</td></tr>
 <tr><td>FindAll을 닫으려는데 '색인이 진행 중입니다'</td><td>색인을 만드는 중입니다. <b>아니요</b>를 누르고 창을 최소화해 두면 계속 만듭니다. 닫아도 이미 만든 색인은 남고, 만들던 것은 다음에 열 때 다시 만듭니다.</td></tr>
 <tr><td>FindAll 결과를 두 번 클릭했더니 파일이 열림</td><td>FindAll을 따로 실행한 경우입니다. 결과를 오른쪽 클릭 → <b>네칸에서 위치 열기</b>를 쓰세요. (네칸이 켜져 있어야 합니다.)</td></tr>
 <tr><td>화면 배치가 꼬였거나 처음 상태로 돌리고 싶음</td><td><a href="10-settings.html">설정 저장과 초기화</a>를 따라 session.json을 지웁니다.</td></tr>

@@ -1,0 +1,239 @@
+--- NeKan-v2.9.ps1
++++ NeKan-v2.9.1.ps1
+@@ -1,11 +1,11 @@
+ #requires -Version 5.1
+-# 네칸 v2.9 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
++# 네칸 v2.9.1 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
+ # -SelfTest 옵션은 설정을 저장하거나 폴더를 조회하지 않고 화면 구성을 점검합니다.
+ #
+ # ──────────────────────────────────────────────────────────────
+ #  이 파일을 받은 분께 · 실행 방법 (설치 과정 없음)
+ # ──────────────────────────────────────────────────────────────
+-#  1. 파일 이름 끝의 .txt를 .ps1로 바꿉니다.  예) NeKan-v2.9.txt → NeKan-v2.9.ps1
++#  1. 파일 이름 끝의 .txt를 .ps1로 바꿉니다.  예) NeKan-v2.9.1.txt → NeKan-v2.9.1.ps1
+ #     확장자가 안 보이면 탐색기 위쪽 '보기' → '표시' → '파일 확장명'을 켭니다.
+ #     (Windows 10은 '보기' 탭의 '파일 확장명' 체크)
+ #  2. 받은 파일을 오른쪽 클릭 → 속성 → 아래쪽 '차단 해제'가 있으면 체크 → 확인
+@@ -102,7 +102,7 @@
+     }
+     [pscustomobject]@{
+         Count = 4; Layout = '4G'; Variants = @{ 1='1'; 2='2COL'; 3='3L'; 4='4G' }; Active = 0; Panes = $panes; Splits = @{}
+-        NewTab = 'Current'; NewTabPath = ''; Tree = 'Shared'; TreeWidth = 220; PaneTreeWidth = 170; HelpSeen = $false
++        NewTab = 'Current'; NewTabPath = ''; Tree = 'Shared'; TreeWidth = 220; PaneTreeWidth = 170; HelpSeen = $false; FindAllAtStart = $false
+         ColumnHidden = [string[]]@(); ColumnWidths = @{}
+     }
+ }
+@@ -208,6 +208,7 @@
+     $treeWidth = Get-NKSessionInt $data 'treeWidth' 220 120 600
+     $paneTreeWidth = Get-NKSessionInt $data 'paneTreeWidth' 170 80 400
+     $helpSeen = $false; $p = $data.PSObject.Properties['helpSeen']; if ($p -and $p.Value -is [bool]) { $helpSeen = $p.Value }
++    $findAllAtStart = $false; $p = $data.PSObject.Properties['findAllAtStart']; if ($p -and $p.Value -is [bool]) { $findAllAtStart = $p.Value }
+     $columnKeys = @($script:NKColumns | ForEach-Object { $_.Key })
+     $hidden = [Collections.Generic.List[string]]::new()
+     $colWidths = @{}
+@@ -229,7 +230,7 @@
+         }
+     }
+     [pscustomobject]@{ Count = $count; Layout = $layout; Variants = $variants; Active = $active; Panes = $panes; Splits = $splits
+-        NewTab=$newTab; NewTabPath=$newTabPath; Tree=$tree; TreeWidth=$treeWidth; PaneTreeWidth=$paneTreeWidth; HelpSeen=$helpSeen
++        NewTab=$newTab; NewTabPath=$newTabPath; Tree=$tree; TreeWidth=$treeWidth; PaneTreeWidth=$paneTreeWidth; HelpSeen=$helpSeen; FindAllAtStart=$findAllAtStart
+         ColumnHidden = [string[]]$hidden.ToArray(); ColumnWidths = $colWidths }
+ }
+ 
+@@ -288,6 +289,7 @@
+         layout = $Session.Layout; variants = $variants; splits = $splits
+         newTab = [string]$Session.NewTab; newTabPath = [string]$Session.NewTabPath; tree = [string]$Session.Tree; treeWidth = [int]$Session.TreeWidth; paneTreeWidth = [int]$Session.PaneTreeWidth
+         helpSeen = [bool]$Session.HelpSeen
++        findAllAtStart = [bool]$Session.FindAllAtStart
+         columns = @{ hidden = @($Session.ColumnHidden); widths = $colWidths }
+         paneOrder = 2
+     } -Depth 6 -ErrorAction Stop
+@@ -1646,7 +1648,7 @@
+     Initialize-NKShellInfo
+     $script:NKForm = [Windows.Forms.Form]::new()
+     $f = $script:NKForm
+-    $f.Text = '네칸 NeKan 2.9'
++    $f.Text = '네칸 NeKan 2.9.1'
+     $f.Font = [Drawing.Font]::new('맑은 고딕',9)
+     $f.StartPosition = 'CenterScreen'
+     $f.MinimumSize = [Drawing.Size]::new(760,540)
+@@ -2488,6 +2490,7 @@
+ - 색인 (Ctrl+F) : FindAll 창이 만들어 둔 색인에서 빠르게 찾습니다
+ - FindAll 창 (F4) : 조건을 자세히 정해 찾고 색인도 만드는 별도 창을 엽니다 (네칸 파일 안에 함께 들어 있음)
+ - 색인이 아직 없으면 : F4로 FindAll 창을 열어 두면 드라이브 색인을 배경에서 만듭니다. 다 될 때까지 창은 최소화해 두세요
++- 색인을 늘 새것으로 : 보기 → 'FindAll 창을 네칸과 함께 열기'를 켜면 네칸을 켤 때 FindAll이 최소화로 함께 열립니다
+ - 윈도우 검색 (Ctrl+Shift+E) : Windows 탐색기 검색으로 넘깁니다
+ - 돌아가기 : 검색 결과에서 Esc를 누르면 원래 폴더 목록으로 돌아옵니다
+ 
+@@ -3126,6 +3129,7 @@
+                     'View' { $script:NKViews[$idx].List.View = $target }
+                     'NewTab' { Set-NKNewTabMode $target }
+                     'Tree' { Set-NKTreeMode $target }
++                    'FindAllAtStart' { Set-NKFindAllAtStart (!$script:NKSession.FindAllAtStart) }
+                     'Column' { Set-NKColumnVisible $target ($script:NKSession.ColumnHidden -contains $target) }
+                     'ColumnReset' { Reset-NKColumns }
+                     'Send' {
+@@ -3245,6 +3249,9 @@
+                 Add-NKTreeItems $sub.DropDownItems $ctx
+                 $sub = Add-NKExtraItem $items '표시할 열' $null $null $ctx
+                 Add-NKColumnItems $sub.DropDownItems $ctx
++                [void]$items.Add([Windows.Forms.ToolStripSeparator]::new())
++                $item = Add-NKExtraItem $items 'FindAll 창을 네칸과 함께 열기 (최소화 · 색인 갱신용)' FindAllAtStart $null $ctx
++                $item.Checked = [bool]$script:NKSession.FindAllAtStart
+             }
+             'Tree' { Add-NKTreeItems $items $ctx }
+             'Columns' { Add-NKColumnItems $items $ctx }
+@@ -3338,7 +3345,8 @@
+ # FindAllLink.ps1
+ # <<NKFindAllSource>>
+ $script:NKLinkCheckAt = [datetime]::MinValue
+-$script:NKFindAllStartedAt = $null
++$script:NKFindAllWatchAt = $null
++$script:NKFindAllProc = $null
+ $script:NKLinkDirOverride = $null
+ # FindAll 원본을 %LOCALAPPDATA%\NeKan\FindAll.ps1 로 꺼내 별도 PowerShell 창으로 띄우고, link 폴더의 작은 JSON 파일로 요청을 주고받는다.
+ function Get-NKFindAllText {
+@@ -3399,11 +3407,72 @@
+     } catch { return $false }
+ }
+ 
+-function New-NKFindAllArguments([string]$Path) {
++function New-NKFindAllArguments([string]$Path,[switch]$Minimized) {
+     $template = '-NoProfile -STA -Command "$global:NKFFLinked = $true; try { . ([scriptblock]::Create([IO.File]::ReadAllText(''<경로>''))) } catch { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show(''FindAll을 시작하지 못했습니다.'' + [Environment]::NewLine + $_.Exception.Message, ''FindAll'') }"'
++    if ($Minimized) { $template = $template.Replace('-Command "','-Command "$global:NKFFStartMin = $true; ') }
+     return $template.Replace('<경로>',$Path.Replace("'","''"))
+ }
+ 
++# FindAll 프로세스를 띄우고 창이 뜨는지 감시를 시작한다.
++function Start-NKFindAllProcess([switch]$Minimized) {
++    $path = Export-NKFindAll
++    $exe = [IO.Path]::Combine([string]$env:SystemRoot,'System32\WindowsPowerShell\v1.0\powershell.exe')
++    if (!$env:SystemRoot -or ![IO.File]::Exists($exe)) { $exe = 'powershell.exe' }
++    $start = [Diagnostics.ProcessStartInfo]::new()
++    $start.FileName = $exe
++    $start.Arguments = New-NKFindAllArguments $path -Minimized:$Minimized
++    $start.UseShellExecute = $false
++    $start.CreateNoWindow = $true
++    $start.WorkingDirectory = [Environment]::GetFolderPath('UserProfile')
++    $process = [Diagnostics.Process]::Start($start)
++    if ($script:NKFindAllProc) { try { $script:NKFindAllProc.Dispose() } catch { } }
++    $script:NKFindAllProc = $process
++    $script:NKFindAllWatchAt = [datetime]::UtcNow
++}
++
++function Stop-NKFindAllWatch {
++    $script:NKFindAllWatchAt = $null
++    if ($script:NKFindAllProc) { try { $script:NKFindAllProc.Dispose() } catch { } }
++    $script:NKFindAllProc = $null
++}
++
++# FindAll 을 띄운 뒤 창이 뜨는지(잠금이 생기는지) 지켜보고, 바로 끝나거나 15초 안에 안 뜨면 알린다.
++function Watch-NKFindAllStart {
++    if (!$script:NKFindAllWatchAt) { return }
++    try {
++        if (Test-NKFindAllRunning) { Stop-NKFindAllWatch; return }
++        if ($script:NKFindAllProc -and $script:NKFindAllProc.HasExited) {
++            Stop-NKFindAllWatch
++            Set-NKNotice 'FindAll이 시작되자마자 끝났습니다. 보안 정책으로 막혔을 수 있습니다. %LOCALAPPDATA%\NeKan\FindAll.ps1 을 오른쪽 클릭 → PowerShell에서 실행으로 띄워 오류 문구를 확인하세요.'
++            return
++        }
++        if (([datetime]::UtcNow - $script:NKFindAllWatchAt).TotalSeconds -ge 15) {
++            Stop-NKFindAllWatch
++            Set-NKNotice 'FindAll 창이 15초 안에 뜨지 않았습니다. 보안 정책으로 막혔을 수 있습니다. %LOCALAPPDATA%\NeKan\FindAll.ps1 을 오른쪽 클릭 → PowerShell에서 실행으로 띄워 보세요.'
++        }
++    } catch { }
++}
++
++# 네칸과 함께 FindAll 을 최소화 상태로 띄운다(이미 떠 있거나 여는 중이면 아무것도 안 함).
++function Start-NKFindAllBackground {
++    try {
++        if ((Test-NKFindAllRunning) -or $script:NKFindAllWatchAt) { return }
++        Start-NKFindAllProcess -Minimized
++        Set-NKNotice 'FindAll을 최소화 상태로 함께 열었습니다. 열려 있는 동안 색인을 새로 고칩니다.'
++    } catch { Set-NKNotice "FindAll 함께 열기 실패  $($_.Exception.Message)" }
++}
++
++function Set-NKFindAllAtStart([bool]$On) {
++    $script:NKSession.FindAllAtStart = $On
++    Set-NKDirty
++    if ($On) {
++        Start-NKFindAllBackground
++        Set-NKNotice '이제 네칸을 켤 때 FindAll도 최소화 상태로 함께 열립니다.'
++    } else {
++        Set-NKNotice '네칸을 켤 때 FindAll을 함께 열지 않습니다. (이미 열린 FindAll 창은 그대로입니다)'
++    }
++}
++
+ function Open-NKFindAll([string]$Query,[string]$Folder) {
+     Write-NKLinkFile 'to-findall.json' @{ query = $Query; folder = $Folder }
+     if (Test-NKFindAllRunning) {
+@@ -3411,22 +3480,11 @@
+         Set-NKNotice 'FindAll 창으로 검색어를 보냈습니다.'
+         return
+     }
+-    if ($script:NKFindAllStartedAt -and ([datetime]::UtcNow - $script:NKFindAllStartedAt).TotalSeconds -lt 10) {
++    if ($script:NKFindAllWatchAt) {
+         Set-NKNotice 'FindAll 창을 여는 중입니다. 잠시만 기다리세요.'
+         return
+     }
+-    $path = Export-NKFindAll
+-    $exe = [IO.Path]::Combine([string]$env:SystemRoot,'System32\WindowsPowerShell\v1.0\powershell.exe')
+-    if (!$env:SystemRoot -or ![IO.File]::Exists($exe)) { $exe = 'powershell.exe' }
+-    $start = [Diagnostics.ProcessStartInfo]::new()
+-    $start.FileName = $exe
+-    $start.Arguments = New-NKFindAllArguments $path
+-    $start.UseShellExecute = $false
+-    $start.CreateNoWindow = $true
+-    $start.WorkingDirectory = [Environment]::GetFolderPath('UserProfile')
+-    $process = [Diagnostics.Process]::Start($start)
+-    if ($process) { $process.Dispose() }
+-    $script:NKFindAllStartedAt = [datetime]::UtcNow
++    Start-NKFindAllProcess
+     Set-NKNotice 'FindAll 창을 여는 중입니다. 처음에는 몇 초 걸리고, 색인이 없으면 창이 열린 동안 배경에서 만듭니다.'
+ }
+ 
+@@ -3445,6 +3503,7 @@
+     $now = [datetime]::UtcNow
+     if ($script:NKLinkCheckAt -and $script:NKLinkCheckAt -gt $now) { return }
+     $script:NKLinkCheckAt = $now.AddMilliseconds(300)
++    Watch-NKFindAllStart
+     $r = Read-NKLinkFile 'to-nekan.json'
+     if (!$r) { return }
+     $form = $script:NKForm
+@@ -4287,6 +4346,7 @@
+                     Set-NKDirty
+                     [void]$script:NKForm.BeginInvoke([Action]{ try { Show-NKQuickHelp } catch { Set-NKNotice $_.Exception.Message } })
+                 }
++                if ($script:NKSession.FindAllAtStart) { Start-NKFindAllBackground }
+                 if ($script:NKStateWarning) { Set-NKNotice $script:NKStateWarning }
+             } catch { Set-NKNotice $_.Exception.Message }
+         })
+@@ -4435,6 +4495,10 @@
+             $hs.HelpSeen = $true
+             $hb = ConvertFrom-NKSessionJson (ConvertTo-NKSessionJson $hs)
+             if (!$hb.HelpSeen) { throw '도움말 저장 오류' }
++            if ($hs.FindAllAtStart -ne $false) { throw 'FindAll 함께 열기 기본값 오류' }
++            $hs.FindAllAtStart = $true
++            if ((ConvertFrom-NKSessionJson (ConvertTo-NKSessionJson $hs)).FindAllAtStart -ne $true) { throw 'FindAll 함께 열기 저장 오류' }
++            if ((ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 2; active = 0; panes = $legacyPanes; findAllAtStart = 'yes' } -Depth 6)).FindAllAtStart -ne $false) { throw 'FindAll 함께 열기 읽기 오류' }
+             if ((Get-NKNewTabPath 0) -ne (ConvertTo-NKPath ([Environment]::GetFolderPath('MyDocuments')))) { throw '새 탭 위치 오류' }
+             $session.NewTab = 'Current'
+             if ((Get-NKNewTabPath 0) -ne $session.Panes[0].Tabs[0].Path) { throw '새 탭 현재 폴더 오류' }
+@@ -4549,7 +4613,7 @@
+             $tk = $null; $er = $null
+             [void][Management.Automation.Language.Parser]::ParseInput($ffText,[ref]$tk,[ref]$er)
+             if ($er.Count) { throw "FindAll 원본 구문 오류 ($($er.Count)개)" }
+-            if ($ffText.IndexOf('function ffgui') -lt 0 -or $ffText.IndexOf('FindAll vF9.3') -lt 0) { throw 'FindAll 원본 내용 오류' }
++            if ($ffText.IndexOf('function ffgui') -lt 0 -or $ffText.IndexOf('FindAll vF9.3.1') -lt 0) { throw 'FindAll 원본 내용 오류' }
+             if (!@($ffText -split "`r`n" | Where-Object { $_.StartsWith("'@") }).Count) { throw 'FindAll 원본 복원 오류' }
+             $ffDir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'NeKan-SelfTest-' + [guid]::NewGuid())
+             try {
+@@ -4569,6 +4633,8 @@
+                 [IO.File]::WriteAllText([IO.Path]::Combine($script:NKLinkDirOverride,'x.json'),$old)
+                 if ($null -ne (Read-NKLinkFile 'x.json')) { throw '오래된 연동 파일 무시 오류' }
+                 $fa = New-NKFindAllArguments "C:\it's\FindAll.ps1"
++                $fm = New-NKFindAllArguments 'C:\a\FindAll.ps1' -Minimized
++                if ($fm.IndexOf('$global:NKFFStartMin = $true') -lt 0 -or (New-NKFindAllArguments 'C:\a\FindAll.ps1').IndexOf('NKFFStartMin') -ge 0) { throw 'FindAll 최소화 인자 오류' }
+                 if ($fa.IndexOf("'C:\it''s\FindAll.ps1'") -lt 0 -or ($fa.ToCharArray() | Where-Object { $_ -eq '"' }).Count -ne 2) { throw 'FindAll 실행 인자 오류' }
+             } finally {
+                 $script:NKLinkDirOverride = $null

@@ -1,0 +1,113 @@
+--- FindAll-vF9.3.txt
++++ FindAll-vF9.3.1.txt
+@@ -1,7 +1,10 @@
+ # =====================================================================
+-#  FindAll vF9.3  -  보안 PC용 파일 탐색기 (드라이브 색인 + 우선순위 + 범위 설정 + 드라이브 자동 정리 + 탐색기식 폴더 트리 + 바로가기 따라가기)
++#  FindAll vF9.3.1  -  보안 PC용 파일 탐색기 (드라이브 색인 + 우선순위 + 범위 설정 + 드라이브 자동 정리 + 탐색기식 폴더 트리 + 바로가기 따라가기)
+ #  전문을 복사해 PowerShell ISE 에 붙여넣고 F5 → 창이 뜹니다.
+ #
++#  [vF9.3.1 수정]  FindAll 을 두 번 실행해도 앞서 열린 창의 색인 작업을 건드리지 않습니다.
++#    - 이미 열려 있으면 드라이브 점검·정리를 하지 않고 그 창만 앞으로 가져옵니다
++#
+ #  [vF9.3 추가]  네칸(NeKan)과 한 몸으로 동작합니다.
+ #    - 네칸에서 F4(FindAll 창)를 누르면 이 FindAll 이 별도 창으로 뜹니다 (네칸 파일 안에 이 원본이 들어 있음)
+ #    - 결과 오른쪽 클릭 → '네칸에서 위치 열기' : 실행 중인 네칸의 현재 칸이 그 위치로 이동합니다
+@@ -3527,6 +3530,27 @@
+     return $ok
+ }
+ 
++# 이 프로세스가 'FindAll 창 하나만' 잠금을 쥐고 있으면 $true. 처음이면 잠금을 만든다.
++function Enter-FFSingle {
++    if ($global:FFGuiLock) { return $true }
++    try {
++        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
++        $created = $false
++        $m = New-Object Threading.Mutex($false, "Local\NeKan.FindAll-$sid", [ref]$created)
++        if (-not $created) { $m.Dispose(); return $false }
++        $global:FFGuiLock = $m
++        return $true
++    } catch { return $true }   # 잠금을 못 만들면 막지 않고 예전처럼 실행
++}
++function Exit-FFSingle {
++    if ($global:FFGuiLock) { try { $global:FFGuiLock.Dispose() } catch { } }
++    $global:FFGuiLock = $null
++}
++function Show-FFExisting {
++    try { Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::AppActivate('findall vF9') } catch { }
++    Write-Host 'FindAll 창이 이미 열려 있어 그 창을 앞으로 가져왔습니다.' -ForegroundColor Yellow
++}
++
+ # ---------------------------------------------------------------------
+ # 9. GUI
+ # ---------------------------------------------------------------------
+@@ -3535,24 +3559,13 @@
+         Write-Warning 'STA 모드가 아니어서 창을 열 수 없습니다. Windows PowerShell(파란 창) 또는 ISE 에서 실행하십시오.'
+         return
+     }
+-    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+-    # 같은 프로세스에서 앞선 창이 오류로 끝나 잠금이 남았으면 먼저 푼다 (ISE 에서 다시 F5 할 때)
+-    if ($global:FFGuiLock) { try { $global:FFGuiLock.Dispose() } catch { }; $global:FFGuiLock = $null }
+-    $ffCreated = $false
+-    $ffLock = New-Object Threading.Mutex($false, "Local\NeKan.FindAll-$sid", [ref]$ffCreated)
+-    if ($ffCreated) { $global:FFGuiLock = $ffLock }
+-    if (-not $ffCreated) {
+-        $ffLock.Dispose()
+-        try { Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::AppActivate('findall vF9') } catch { }
+-        Write-Host 'FindAll 창이 이미 열려 있어 그 창을 앞으로 가져왔습니다.' -ForegroundColor Yellow
+-        return
+-    }
++    if (-not (Enter-FFSingle)) { Show-FFExisting; return }
+     Add-Type -AssemblyName System.Windows.Forms
+     Add-Type -AssemblyName System.Drawing
+     [System.Windows.Forms.Application]::EnableVisualStyles()
+ 
+     $F = New-Object Windows.Forms.Form
+-    $F.Text = 'findall vF9.3 - 파일 탐색기'
++    $F.Text = 'findall vF9.3.1 - 파일 탐색기'
+     $F.Size = New-Object Drawing.Size(1200, 760)
+     $F.StartPosition = 'CenterScreen'
+     $F.MinimumSize = New-Object Drawing.Size(940, 520)
+@@ -4913,6 +4926,10 @@
+             & $ensureIdx
+             & $refreshNodes
+             & $applyLink
++            # 네칸이 최소화로 함께 띄운 경우: 최소화된 이 창이 키보드 초점을 가져가지 않도록 네칸에 돌려준다
++            if ($global:NKFFStartMin -and $F.WindowState -eq 'Minimized' -and [Windows.Forms.Form]::ActiveForm -eq $F -and (Test-FFNeKanRunning)) {
++                try { Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::AppActivate('네칸 NeKan') } catch { }
++            }
+             # vF7: 실행 시 드라이브를 자동 정리했다면 한 번 알린다 (바뀐 것이 없으면 아무것도 띄우지 않음)
+             $dr = @($global:FFRt.DriveReport)
+             if ($dr.Count -gt 0) {
+@@ -4942,10 +4959,10 @@
+         $tbIcon = if ($tbDir) { Save-TBIconFile 'FindAll' (Join-Path $tbDir 'FindAll.ico') } else { $null }
+         [void](Enable-TBTaskbar $F 'NeKan.FindAll' 'FindAll' 'FindAll' $tbIcon $(if ($global:NKFFLinked) { [Environment]::CommandLine } else { $null }))
+     } catch { }
++    if ($global:NKFFStartMin) { $F.WindowState = 'Minimized' }
+     [void]$F.ShowDialog()
+     try { $timer.Dispose(); $dirTimer.Dispose(); $F.Dispose() } catch { }
+-    try { $ffLock.Dispose() } catch { }
+-    $global:FFGuiLock = $null
++    Exit-FFSingle
+ }
+ 
+ # ---------------------------------------------------------------------
+@@ -4953,7 +4970,10 @@
+ # ---------------------------------------------------------------------
+ if ((Get-Location).Path -notmatch '^C:\\') { Set-Location 'C:\' }
+ 
+-if (Initialize-FFEngine) {
++if (-not (Enter-FFSingle)) {
++    Show-FFExisting      # 이미 열린 창이 있으면 드라이브 점검·정리(색인 임시 파일 삭제 포함)를 하지 않는다
++}
++elseif (Initialize-FFEngine) {
+     [void](Initialize-FFTreeHelper)   # vF9: 바로가기 읽기에도 쓰므로 창을 열기 전에 준비
+     $d = Get-FFDataDir
+     if ($d) { Write-Host "데이터 폴더: $d" -ForegroundColor DarkGray }
+@@ -4971,6 +4991,7 @@
+ 
+     ffgui
+ } else {
++    Exit-FFSingle
+     if ($global:NKFFLinked) {
+         Add-Type -AssemblyName System.Windows.Forms
+         [void][Windows.Forms.MessageBox]::Show('FindAll 검색 엔진을 준비하지 못했습니다. (보안 정책으로 Add-Type 이 막혔을 수 있습니다)', 'FindAll')
