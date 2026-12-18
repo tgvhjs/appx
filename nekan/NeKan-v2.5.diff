@@ -1,0 +1,1415 @@
+--- NeKan-v2.4.ps1
++++ NeKan-v2.5.ps1
+@@ -1,5 +1,5 @@
+ ﻿#requires -Version 5.1
+-# 네칸 v2.4 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
++# 네칸 v2.5 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
+ # -SelfTest 옵션은 설정을 저장하거나 폴더를 조회하지 않고 화면 구성을 점검합니다.
+ param([switch]$SelfTest)
+ $script:NKScriptPath = $PSCommandPath
+@@ -85,6 +85,7 @@
+     }
+     [pscustomobject]@{
+         Count = 4; Layout = '4G'; Variants = @{ 1='1'; 2='2COL'; 3='3L'; 4='4G' }; Active = 0; Panes = $panes; Splits = @{}
++        NewTab = 'Current'; NewTabPath = ''; Tree = 'Shared'; TreeWidth = 220; PaneTreeWidth = 170
+     }
+ }
+ 
+@@ -95,13 +96,20 @@
+     }
+ }
+ 
++function Get-NKSessionInt($Data, [string]$Name, [int]$Default, [int]$Min, [int]$Max) {
++    $prop = $Data.PSObject.Properties[$Name]
++    if (!$prop -or $null -eq $prop.Value -or $prop.Value -is [bool] -or $prop.Value -isnot [ValueType]) { return $Default }
++    try { $n = [int][Math]::Round([double]$prop.Value) } catch { return $Default }
++    return [Math]::Max($Min, [Math]::Min($Max, $n))
++}
++
+ function ConvertFrom-NKSessionJson {
+     param([string]$Json)
+     Set-StrictMode -Version 2
+     if (!$Json.TrimStart().StartsWith('{')) { throw '잘못된 세션 형식입니다.' }
+     $data = ConvertFrom-Json -InputObject $Json -ErrorAction Stop
+     Assert-NKIndex $data.count 5
+-    Assert-NKIndex $data.active $data.count
++    Assert-NKIndex $data.active 4
+     if ($data.panes -isnot [array] -or $data.panes.Length -ne 4) { throw '패널 정보가 누락되었습니다.' }
+     $panes = foreach ($pane in $data.panes) {
+         if ($pane.paths -isnot [array]) { throw '탭 정보가 누락되었습니다.' }
+@@ -133,6 +141,24 @@
+         }
+     }
+     $variants[$count] = $layout
++    $active = [int]$data.active
++    $orderProp = $data.PSObject.Properties['paneOrder']
++    if (!$orderProp -and $script:NKLayoutLegacy.ContainsKey($layout)) {
++        # 같은 자리 순서로 옛 칸 번호 → 새 칸 번호를 대응시키고, 남는 칸은 남는 번호에 차례로 둔다.
++        $oldLeaves = @(Get-NKLeaves $script:NKLayoutLegacy[$layout])
++        $newLeaves = @(Get-NKLeaves (Get-NKLayout $layout).Tree)
++        $map = @{}
++        for ($k = 0; $k -lt $oldLeaves.Count; $k++) { $map[$oldLeaves[$k]] = $newLeaves[$k] }
++        $freeNew = @(0..3 | Where-Object { $newLeaves -notcontains $_ })
++        $freeOld = @(0..3 | Where-Object { $oldLeaves -notcontains $_ })
++        for ($k = 0; $k -lt $freeOld.Count; $k++) { $map[$freeOld[$k]] = $freeNew[$k] }
++        $moved = [object[]]::new(4)
++        for ($k = 0; $k -lt 4; $k++) { $moved[$map[$k]] = @($panes)[$k] }
++        $panes = $moved
++        $active = $map[$active]
++    }
++    $visible = (Get-NKLayout $layout).Panes
++    if ($visible -notcontains $active) { $active = $visible[0] }
+     $splits = @{}
+     $splitProp = $data.PSObject.Properties['splits']
+     if ($splitProp -and $null -ne $splitProp.Value) {
+@@ -151,7 +177,20 @@
+             if ($ok) { $splits[$l.Id] = [double[]]$converted.ToArray() }
+         }
+     }
+-    [pscustomobject]@{ Count = $count; Layout = $layout; Variants = $variants; Active = [int]$data.active; Panes = $panes; Splits = $splits }
++    $newTab = 'Current'
++    $prop = $data.PSObject.Properties['newTab']
++    if ($prop -and $prop.Value -is [string] -and $prop.Value -in 'Current','Home','Desktop','Documents','Custom') { $newTab = $prop.Value }
++    $newTabPath = ''
++    $prop = $data.PSObject.Properties['newTabPath']
++    if ($prop -and $prop.Value -is [string] -and $prop.Value.Trim()) { try { $newTabPath = ConvertTo-NKPath $prop.Value } catch { $newTabPath = '' } }
++    if ($newTab -eq 'Custom' -and !$newTabPath) { $newTab = 'Current' }
++    $tree = 'Shared'
++    $prop = $data.PSObject.Properties['tree']
++    if ($prop -and $prop.Value -is [string] -and $prop.Value -in 'Off','Shared','Pane') { $tree = $prop.Value }
++    $treeWidth = Get-NKSessionInt $data 'treeWidth' 220 120 600
++    $paneTreeWidth = Get-NKSessionInt $data 'paneTreeWidth' 170 80 400
++    [pscustomobject]@{ Count = $count; Layout = $layout; Variants = $variants; Active = $active; Panes = $panes; Splits = $splits
++        NewTab=$newTab; NewTabPath=$newTabPath; Tree=$tree; TreeWidth=$treeWidth; PaneTreeWidth=$paneTreeWidth }
+ }
+ 
+ function Set-NKSessionLayout($Session,[string]$Id) {
+@@ -205,6 +244,8 @@
+     ConvertTo-Json -InputObject @{
+         count = $Session.Count; active = $Session.Active; panes = @($panes)
+         layout = $Session.Layout; variants = $variants; splits = $splits
++        newTab = [string]$Session.NewTab; newTabPath = [string]$Session.NewTabPath; tree = [string]$Session.Tree; treeWidth = [int]$Session.TreeWidth; paneTreeWidth = [int]$Session.PaneTreeWidth
++        paneOrder = 2
+     } -Depth 6 -ErrorAction Stop
+ }
+ 
+@@ -925,11 +966,9 @@
+                 return
+             }
+             if ($Action -eq 'NewFolder') {
+-                $name = [Microsoft.VisualBasic.Interaction]::InputBox('폴더 이름','새 폴더','새 폴더')
+-                if (!$name) { return }
+-                $target = Get-NKChildNamePath $Destination $name
+-                if ([IO.Directory]::Exists($target)) { throw '같은 이름의 폴더가 있습니다.' }
++                $target = New-NKFolderName $Destination
+                 [void][IO.Directory]::CreateDirectory($target)
++                $script:NKRenameAfter = [pscustomobject]@{ Path = $target; Until = [datetime]::UtcNow.AddSeconds(10) }
+                 $changed = $true
+                 return
+             }
+@@ -1041,6 +1080,68 @@
+     }
+ }
+ 
++$script:NKLabelEditing = $false
++$script:NKRenameArmed = $false
++$script:NKRenameAfter = $null
++
++function Start-NKRename([int]$Index) {
++    $v = $script:NKViews[$Index]
++    if ($script:NKPending.ContainsKey($Index)) { throw '조회 완료 후 다시 시도하세요.' }
++    if ($script:NKResults.ContainsKey($Index)) { throw '먼저 대상 폴더를 여세요.' }
++    if ($v.List.SelectedItems.Count -ne 1) { throw '항목 하나만 선택하세요.' }
++    $item = $v.List.SelectedItems[0]
++    $item.EnsureVisible()
++    [void]$v.List.Focus()
++    # 목록의 LabelEdit 는 항상 켜 두고, 이 함수로 시작한 편집만 허용한다(느린 두 번 클릭으로 잘못 열리는 것 방지).
++    $script:NKRenameArmed = $true
++    try { $item.BeginEdit() } finally { $script:NKRenameArmed = $false }
++    $name = [string]$item.Tag.Name
++    $stem = $name.Length
++    if (!$item.Tag.IsDir) {
++        $dot = $name.LastIndexOf('.')
++        if ($dot -gt 0) { $stem = $dot }
++    }
++    if ($stem -lt $name.Length -and (Initialize-NKListEdit)) { [void][NeKan.ListEdit]::SelectStem($v.List.Handle, $stem) }
++}
++
++# 성공하면 새 전체 경로, 바꿀 것이 없으면 $null. 실패하면 예외.
++function Rename-NKItem([string]$Path, [string]$Name) {
++    $Path = ConvertTo-NKPath $Path
++    $parent = Get-NKParent $Path
++    if (!$parent) { throw '루트는 이름을 바꿀 수 없습니다.' }
++    if ($null -eq $Name) { return $null }
++    $Name = $Name.Trim()
++    $leaf = [IO.Path]::GetFileName($Path)
++    if (!$Name -or $Name -ceq $leaf) { return $null }
++    $target = Get-NKChildNamePath $parent $Name
++    $caseOnly = $target.Equals($Path, [StringComparison]::OrdinalIgnoreCase)
++    if (!$caseOnly -and ([IO.Directory]::Exists($target) -or [IO.File]::Exists($target))) { throw '같은 이름의 항목이 있습니다.' }
++    $isDir = [IO.Directory]::Exists($Path)
++    if ($caseOnly) {
++        # 대소문자만 바꿀 때는 임시 이름을 거친다.
++        $temp = Get-NKChildNamePath $parent ('~nk' + [guid]::NewGuid().ToString('N').Substring(0,8))
++        if ($isDir) { [IO.Directory]::Move($Path, $temp) } else { [IO.File]::Move($Path, $temp) }
++        try {
++            if ($isDir) { [IO.Directory]::Move($temp, $target) } else { [IO.File]::Move($temp, $target) }
++        } catch {
++            # 두 번째 단계가 실패하면 원래 이름으로 되돌린다.
++            if ($isDir) { [IO.Directory]::Move($temp, $Path) } else { [IO.File]::Move($temp, $Path) }
++            throw
++        }
++    } elseif ($isDir) { [IO.Directory]::Move($Path, $target) }
++    else { [IO.File]::Move($Path, $target) }
++    return $target
++}
++
++function New-NKFolderName([string]$Destination) {
++    for ($n = 1; $n -le 99; $n++) {
++        $name = if ($n -eq 1) { '새 폴더' } else { "새 폴더 ($n)" }
++        $target = Get-NKChildNamePath $Destination $name
++        if (![IO.Directory]::Exists($target) -and ![IO.File]::Exists($target)) { return $target }
++    }
++    throw '새 폴더 이름을 정할 수 없습니다. 기존 "새 폴더"를 정리하세요.'
++}
++
+ # View.ps1
+ function New-NKControl($Type,$Dock,$Width,$Height,$Caption='') {
+     $c = New-Object "System.Windows.Forms.$Type"
+@@ -1063,14 +1164,19 @@
+ }
+ 
+ # Layout.ps1
++function Get-NKLeaves($Node) {
++    if ($Node -is [int]) { return [int[]]@($Node) }
++    return [int[]](@(Get-NKLeaves $Node.A) + @(Get-NKLeaves $Node.B))
++}
++
+ $script:NKLayouts = [ordered]@{}
+ foreach ($def in @(
+     ,@('1',    1, '1칸',               0)
+     ,@('2COL', 2, '좌우 2칸',          @{O='Vertical';A=0;B=1})
+-    ,@('2ROW', 2, '위아래 2칸',        @{O='Horizontal';A=0;B=1})
+-    ,@('3L',   3, '왼쪽 1 + 오른쪽 2', @{O='Vertical';A=0;B=@{O='Horizontal';A=1;B=2}})
++    ,@('2ROW', 2, '위아래 2칸',        @{O='Horizontal';A=0;B=2})
++    ,@('3L',   3, '왼쪽 1 + 오른쪽 2', @{O='Vertical';A=0;B=@{O='Horizontal';A=1;B=3}})
+     ,@('3R',   3, '왼쪽 2 + 오른쪽 1', @{O='Vertical';A=@{O='Horizontal';A=0;B=2};B=1})
+-    ,@('3T',   3, '위 1 + 아래 2',     @{O='Horizontal';A=0;B=@{O='Vertical';A=1;B=2}})
++    ,@('3T',   3, '위 1 + 아래 2',     @{O='Horizontal';A=0;B=@{O='Vertical';A=2;B=3}})
+     ,@('3B',   3, '위 2 + 아래 1',     @{O='Horizontal';A=@{O='Vertical';A=0;B=1};B=2})
+     ,@('3COL', 3, '세로 3열',          @{O='Vertical';A=0;B=@{O='Vertical';A=1;B=2}})
+     ,@('3ROW', 3, '가로 3행',          @{O='Horizontal';A=0;B=@{O='Horizontal';A=1;B=2}})
+@@ -1082,10 +1188,16 @@
+     ,@('4COL', 4, '세로 4열',          @{O='Vertical';A=0;B=@{O='Vertical';A=1;B=@{O='Vertical';A=2;B=3}}})
+     ,@('4ROW', 4, '가로 4행',          @{O='Horizontal';A=0;B=@{O='Horizontal';A=1;B=@{O='Horizontal';A=2;B=3}}})
+ )) {
+-    $script:NKLayouts[$def[0]] = [pscustomobject]@{ Id=$def[0]; Count=$def[1]; Name=$def[2]; Tree=$def[3] }
++    $script:NKLayouts[$def[0]] = [pscustomobject]@{ Id=$def[0]; Count=$def[1]; Name=$def[2]; Tree=$def[3]; Panes=[int[]]@(@(Get-NKLeaves $def[3]) | Sort-Object) }
+ }
+ # v2.0 의 1~4칸과 같은 배치. 세션에 배치 정보가 없을 때와 칸 수 버튼의 기본값으로 쓴다.
+ $script:NKLayoutDefault = @{ 1='1'; 2='2COL'; 3='3L'; 4='4G' }
++# 2.4 이하에서 저장한 세션은 같은 자리에 같은 칸이 보이도록 칸 내용을 옮긴다.
++$script:NKLayoutLegacy = @{
++    '2ROW' = @{O='Horizontal';A=0;B=1}
++    '3L'   = @{O='Vertical';A=0;B=@{O='Horizontal';A=1;B=2}}
++    '3T'   = @{O='Horizontal';A=0;B=@{O='Vertical';A=1;B=2}}
++}
+ 
+ function Get-NKSpan($Node,[string]$O) {
+     if ($Node -is [int]) { return 1 }
+@@ -1120,6 +1232,35 @@
+     return $null
+ }
+ 
++function Get-NKVisiblePanes {
++    $l = Get-NKLayout $script:NKSession.Layout
++    if (!$l) { $l = Get-NKLayout $script:NKLayoutDefault[$script:NKSession.Count] }
++    return [int[]]$l.Panes
++}
++
++function Test-NKPaneVisible([int]$Index) { return (Get-NKVisiblePanes) -contains $Index }
++
++# 이전 배치에서 칸 $Index 가 있던 자리(중심점)를 새 배치에서 차지하는 칸
++function Get-NKPaneAtSamePlace([string]$OldLayout, [string]$NewLayout, [int]$Index) {
++    $old = Get-NKLayout $OldLayout
++    $new = Get-NKLayout $NewLayout
++    if (!$new) { return 0 }
++    if ($new.Panes -contains $Index) { return $Index }
++    if ($old) {
++        $unit = [Drawing.RectangleF]::new(0, 0, 1, 1)
++        $from = @(Get-NKLayoutRects $old.Tree $unit) | Where-Object { $_.Index -eq $Index } | Select-Object -First 1
++        if ($from) {
++            $cx = $from.Rect.X + $from.Rect.Width / 2
++            $cy = $from.Rect.Y + $from.Rect.Height / 2
++            foreach ($leaf in @(Get-NKLayoutRects $new.Tree $unit)) {
++                $r = $leaf.Rect
++                if ($cx -ge $r.X -and $cx -lt $r.Right -and $cy -ge $r.Y -and $cy -lt $r.Bottom) { return $leaf.Index }
++            }
++        }
++    }
++    return $new.Panes[0]
++}
++
+ function New-NKLayoutImages {
+     $list = [Windows.Forms.ImageList]::new()
+     $list.ImageSize = [Drawing.Size]::new(16,16)
+@@ -1160,6 +1301,7 @@
+     $tabs = New-NKControl TabControl Fill 390 30
+     $tabs.ShowToolTips = $true
+     $add = New-NKControl Button Right 31 30 '+'
++    $script:NKTips.SetToolTip($add,"새 탭  Ctrl+T`n탭 줄 빈 곳 클릭도 새 탭 · 오른쪽 클릭: 새 탭에 보여줄 폴더 선택")
+     $close = New-NKControl Button Right 31 30 '×'
+     $head.Controls.AddRange(@($tabs,$num,$add,$close))
+ 
+@@ -1172,9 +1314,28 @@
+     $refresh = New-NKControl Button Right 28 25 '↻'
+     $address = New-NKControl TextBox Fill 250 25
+     $filter = New-NKControl TextBox Right 72 25
+-    $hint = New-NKControl Label Right 54 25 '필터 F3'
+     $script:NKTips.SetToolTip($filter,'F3  현재 목록에서 입력한 단어가 모두 들어간 이름만 표시합니다.')
+-    $bar.Controls.AddRange(@($address,$refresh,$hint,$filter,$up,$forward,$back))
++    $paneTools = [ordered]@{
++        NewFolder = @([char]0xE8F4, '새폴더', '새 폴더  Ctrl+Shift+N')
++        Paste     = @([char]0xE77F, '붙여', '붙여넣기  Ctrl+V')
++        Rename    = @([char]0xE8AC, '이름', '이름 바꾸기  F2')
++        Delete    = @([char]0xE74D, '삭제', '삭제  Delete')
++        More      = @([char]0xE712, '…', '더 보기 (복사 · 잘라내기 · 경로 복사 · 속성 등)')
++    }
++    $toolButtons = [Collections.Generic.List[object]]::new()
++    foreach ($key in $paneTools.Keys) {
++        $spec = $paneTools[$key]
++        if ($script:NKGlyphFont) {
++            $tb = New-NKControl Button Right 26 25 ([string]$spec[0])
++            $tb.Font = $script:NKGlyphFont
++        } else {
++            $tb = New-NKControl Button Right 42 25 $spec[1]
++        }
++        $tb.Tag = $key
++        $script:NKTips.SetToolTip($tb, $spec[2])
++        $toolButtons.Add($tb)
++    }
++    $bar.Controls.AddRange(@(@($address,$refresh,$filter) + $toolButtons.ToArray() + @($up,$forward,$back)))
+     $status = New-NKControl Label Bottom 480 24
+     $status.TextAlign = 'MiddleLeft'
+     $status.BackColor = $script:NKLight
+@@ -1184,11 +1345,30 @@
+     $list.FullRowSelect = $true
+     $list.MultiSelect = $true
+     $list.HideSelection = $false
++    $list.LabelEdit = $true
+     $list.ShowItemToolTips = $true
+     $list.SmallImageList = $script:NKIcons
+     $list.LargeImageList = $script:NKIcons
+     foreach ($c in $script:NKColumns) { [void]$list.Columns.Add($c.Text,$c.Width,[Windows.Forms.HorizontalAlignment]$c.Align) }
+-    $root.Controls.AddRange(@($list,$status,$bar,$head))
++    $treeInfo = New-NKTree $Index
++    $treeInfo.Tree.Dock = 'Left'
++    $treeInfo.Tree.Width = 170
++    $treeSplit = [Windows.Forms.Splitter]::new()
++    $treeSplit.Dock = 'Left'
++    $treeSplit.Width = 4
++    $treeSplit.MinSize = 80
++    $treeSplit.MinExtra = 150
++    $treeSplit.BackColor = $script:NKLight
++    $treeSplit.Tag = $Index
++    $treeSplit.add_SplitterMoved({
++        try {
++            $w = [Math]::Max(80, [Math]::Min(400, $script:NKViews[$this.Tag].TreeInfo.Tree.Width))
++            $script:NKSession.PaneTreeWidth = $w
++            foreach ($other in $script:NKViews) { if ($other.TreeInfo.Tree.Width -ne $w) { $other.TreeInfo.Tree.Width = $w } }
++            Set-NKDirty
++        } catch { Set-NKNotice $_.Exception.Message }
++    })
++    $root.Controls.AddRange(@($list,$treeSplit,$treeInfo.Tree,$status,$bar,$head))
+     $timer = [Windows.Forms.Timer]::new()
+     $timer.Interval = 220
+     $timer.Tag = $Index
+@@ -1203,6 +1383,8 @@
+         Back=$back; Forward=$forward; Up=$up; Refresh=$refresh; Filter=$filter
+         AddTab=$add; CloseTab=$close; List=$list; Status=$status; Rows=@()
+         Message=''; SortColumn=0; Descending=$false
++        TreeInfo=$treeInfo; TreeSplitter=$treeSplit
++        PaneTools=$toolButtons.ToArray()
+     }
+     $list.Tag = $filter.Tag = $Index
+     $list.add_ColumnClick({
+@@ -1287,6 +1469,34 @@
+     } catch { $script:NKShellInfo = $false }
+ }
+ 
++# 이름 편집 상자에서 확장자 앞까지만 선택한다. Add-Type 이 막히면 전체 선택(기본 동작)으로 둔다.
++function Initialize-NKListEdit {
++    if ($null -ne $script:NKListEdit) { return $script:NKListEdit }
++    $script:NKListEdit = $false
++    try {
++        if (!('NeKan.ListEdit' -as [type])) {
++            Add-Type -TypeDefinition @'
++using System;
++using System.Runtime.InteropServices;
++namespace NeKan {
++    public static class ListEdit {
++        [DllImport("user32.dll")]
++        static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
++        public static bool SelectStem(IntPtr list, int length) {
++            IntPtr edit = SendMessage(list, 0x1018, IntPtr.Zero, IntPtr.Zero);
++            if (edit == IntPtr.Zero) return false;
++            SendMessage(edit, 0xB1, IntPtr.Zero, new IntPtr(length));
++            return true;
++        }
++    }
++}
++'@
++        }
++        $script:NKListEdit = $true
++    } catch { $script:NKListEdit = $false }
++    return $script:NKListEdit
++}
++
+ function Get-NKKind($Name,[bool]$IsDir) {
+     if ($IsDir) { $ext = '<dir>' } else {
+         try { $ext = [IO.Path]::GetExtension($Name).ToLowerInvariant() } catch { $ext = '' }
+@@ -1318,6 +1528,12 @@
+ 
+ function New-NKView {
+     $script:NKTips = [Windows.Forms.ToolTip]::new()
++    # Windows 10 이상의 기호 글꼴이 있으면 아이콘 기호, 없으면 짧은 글자로 표시
++    $script:NKGlyphFont = $null
++    foreach ($family in [Drawing.FontFamily]::Families) {
++        if ($family.Name -eq 'Segoe MDL2 Assets') { $script:NKGlyphFont = [Drawing.Font]::new('Segoe MDL2 Assets', 10); break }
++    }
++
+     $script:NKRendering = $false
+     $script:NKNavy = [Drawing.Color]::FromArgb(24,47,72)
+     $script:NKAccent = [Drawing.Color]::FromArgb(0,119,114)
+@@ -1341,6 +1557,13 @@
+         $g.Dispose()
+         if ($folder) { [void]$script:NKIcons.Images.Add('k<dir>', $bmp) } else { [void]$script:NKIcons.Images.Add('k<file>', $bmp) }
+     }
++    $bmp = [Drawing.Bitmap]::new(16,16)
++    $g = [Drawing.Graphics]::FromImage($bmp)
++    $g.FillRectangle([Drawing.Brushes]::Gainsboro,1,5,14,7)
++    $g.DrawRectangle([Drawing.Pens]::DimGray,1,5,13,6)
++    $g.FillRectangle([Drawing.Brushes]::LimeGreen,10,9,3,1)
++    $g.Dispose()
++    [void]$script:NKIcons.Images.Add('k<drive>', $bmp)
+     $script:NKLayoutImages = New-NKLayoutImages
+     $script:NKGenericDir = [pscustomobject]@{Key='k<dir>';Type='파일 폴더'}
+     $script:NKGenericFile = [pscustomobject]@{Key='k<file>';Type='파일'}
+@@ -1348,7 +1571,7 @@
+     Initialize-NKShellInfo
+     $script:NKForm = [Windows.Forms.Form]::new()
+     $f = $script:NKForm
+-    $f.Text = '네칸 NeKan 2.4'
++    $f.Text = '네칸 NeKan 2.5'
+     $f.Font = [Drawing.Font]::new('맑은 고딕',9)
+     $f.StartPosition = 'CenterScreen'
+     $f.MinimumSize = [Drawing.Size]::new(760,540)
+@@ -1394,7 +1617,7 @@
+         Copy='복사'; Cut='잘라내기'; Paste='붙여넣기'; Delete='삭제'; Rename='이름 변경'
+         NewFolder='새 폴더'; CopyPath='경로 복사'; Explorer='탐색기'; Properties='속성'
+         CopyTo='다른 칸 복사'; MoveTo='다른 칸 이동'; Favorites='즐겨찾기'
+-        MultiOpen='여러 경로 열기'; View='보기'; Help='도움말'
++        MultiOpen='여러 경로 열기'; View='보기'; Tree='폴더 트리'; Help='도움말'
+     }
+     foreach ($key in $actions.Keys) {
+         $b = New-NKControl Button None 48 30 $actions[$key]
+@@ -1408,10 +1631,32 @@
+     $script:NKNotice.BackColor = $script:NKNavy
+     $script:NKViews = [object[]]::new(4)
+     for ($i=0;$i -lt 4;$i++) { $script:NKViews[$i] = New-NKPaneView $i }
++    $script:NKSharedTree = New-NKTree -1
++    $script:NKTreeHost = New-NKControl Panel Left 220 600
++    $script:NKTreeHost.BackColor = 'White'
++    $script:NKTreeTitle = New-NKControl Label Top 220 24 '  폴더 트리'
++    $script:NKTreeTitle.TextAlign = 'MiddleLeft'
++    $script:NKTreeTitle.BackColor = $script:NKLight
++    $script:NKTreeHost.Controls.AddRange(@($script:NKSharedTree.Tree,$script:NKTreeTitle))
++    $script:NKTreeSplitter = [Windows.Forms.Splitter]::new()
++    $script:NKTreeSplitter.Dock = 'Left'
++    $script:NKTreeSplitter.Width = 5
++    $script:NKTreeSplitter.MinSize = 120
++    $script:NKTreeSplitter.MinExtra = 300
++    $script:NKTreeSplitter.BackColor = $script:NKIdle
++    $script:NKTreeSplitter.add_SplitterMoved({
++        try {
++            $script:NKSession.TreeWidth = [Math]::Max(120, [Math]::Min(600, $script:NKTreeHost.Width))
++            Set-NKDirty
++        } catch { Set-NKNotice $_.Exception.Message }
++    })
+     $script:NKLayoutHost = New-NKControl Panel Fill 940 600
+     $script:NKLayoutSplits = [Collections.Generic.List[object]]::new()
+-    $f.Controls.AddRange(@($script:NKLayoutHost,$script:NKNotice,$script:NKTools,$top))
++    $f.Controls.AddRange(@($script:NKLayoutHost,$script:NKTreeSplitter,$script:NKTreeHost,$script:NKNotice,$script:NKTools,$top))
+     Set-NKLayout
++    $script:NKTreeHost.Width = $script:NKSession.TreeWidth
++    $script:NKTreeHost.Visible = $script:NKTreeSplitter.Visible = ($script:NKSession.Tree -eq 'Shared')
++    foreach ($v in $script:NKViews) { $v.TreeInfo.Tree.Width = $script:NKSession.PaneTreeWidth; $v.TreeInfo.Tree.Visible = $v.TreeSplitter.Visible = ($script:NKSession.Tree -eq 'Pane') }
+     foreach ($i in 0..3) { Update-NKHeader $i }
+ }
+ 
+@@ -1614,6 +1859,471 @@
+     $script:NKNotice.Text = "  $Text"
+ }
+ 
++# Tree.ps1
++# 폴더 트리. 노드 Name = 전체 경로(키, 대소문자 무시), Tag = 상태 객체. Name이 빈 노드는 '펼침 표시용' 임시 자식.
++$script:NKTreeSyncing = $false
++$script:NKTreeNoLoad = $false
++$script:NKTreeLimit = 3000
++$script:NKTreeCompare = [StringComparer]::CurrentCultureIgnoreCase
++$script:NKTreeWorker = {
++    param([string[]]$Paths)
++    $ErrorActionPreference = 'Stop'
++    $items = @{}
++    $errors = @{}
++    $excluded = [System.IO.FileAttributes]::Hidden -bor [System.IO.FileAttributes]::System
++    foreach ($p in $Paths) {
++        try {
++            $names = [System.Collections.Generic.List[string]]::new()
++            $more = $false
++            $e = [System.IO.DirectoryInfo]::new($p).EnumerateDirectories().GetEnumerator()
++            try {
++                while ($e.MoveNext()) {
++                    try {
++                        $d = $e.Current
++                        if (($d.Attributes -band $excluded) -ne 0) { continue }
++                        if ($names.Count -ge 3000) { $more = $true; break }
++                        $names.Add($d.Name)
++                    } catch { }
++                }
++            } finally { $e.Dispose() }
++            $arr = $names.ToArray()
++            [Array]::Sort($arr, [System.StringComparer]::CurrentCultureIgnoreCase)
++            $items[$p] = [pscustomobject]@{ Names = $arr; More = $more }
++        } catch { $errors[$p] = $_.Exception.GetBaseException().Message }
++    }
++    [pscustomobject]@{ Ok = $true; Items = $items; Errors = $errors; Message = '' }
++}
++
++$script:NKQuickAccess = @()
++$script:NKQuickWorker = {
++    $ErrorActionPreference = 'Stop'
++    $list = [System.Collections.Generic.List[object]]::new()
++    $shell = New-Object -ComObject Shell.Application
++    try {
++        $ns = $shell.NameSpace('shell:::{679f85cb-0220-4080-b29b-5540cc05aab6}')
++        if ($ns) {
++            foreach ($it in @($ns.Items())) {
++                try {
++                    $p = [string]$it.Path
++                    if ($it.IsFolder -and $p -match '^(?:[A-Za-z]:\\|\\\\[^\\]+\\[^\\]+)' -and $p -notmatch '\.(zip|cab|7z)\z') {
++                        $list.Add([pscustomobject]@{ Name = [string]$it.Name; Path = $p })
++                    }
++                } catch { }
++            }
++        }
++    } finally { [void][System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }
++    [pscustomobject]@{ Ok = $true; Items = $list.ToArray(); Message = '' }
++}
++
++function Start-NKQuickLoad {
++    if ($script:NKTreeNoLoad) { return }
++    try { Start-NKJob 'quick' $script:NKQuickWorker @() ([pscustomobject]@{ Kind = 'Quick' }) } catch { }
++}
++
++function Complete-NKQuickJob($Job) {
++    $r = $Job.Result
++    $items = @()
++    if ($r) { $prop = $r.PSObject.Properties['Items']; if ($prop -and $prop.Value) { $items = @($prop.Value) } }
++    $clean = [Collections.Generic.List[object]]::new()
++    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
++    foreach ($q in $items) {
++        try { $p = ConvertTo-NKPath $q.Path } catch { continue }
++        if ($seen.Add($p)) { $clean.Add([pscustomobject]@{ Name = $(if ($q.Name) { $q.Name } else { ($p.TrimEnd('\') -split '\\')[-1] }); Path = $p }) }
++    }
++    $script:NKQuickAccess = $clean.ToArray()
++    $trees = @($script:NKSharedTree) + @(foreach ($v in $script:NKViews) { $v.TreeInfo })
++    foreach ($info in $trees) { if ($info -and $info.Ready) { Update-NKTreeQuick $info } }
++}
++
++# 'Windows 바로 가기' 묶음을 다시 만든다. 위치: '즐겨찾기' 묶음 뒤(없으면 특수 폴더 뒤), 드라이브 앞.
++function Update-NKTreeQuick($Info) {
++    $t = $Info.Tree
++    $fk = Get-NKTreeFolderKey
++    $t.BeginUpdate()
++    try {
++        $old = $t.Nodes.IndexOfKey('<quick>')
++        if ($old -ge 0) { $t.Nodes.RemoveAt($old) }
++        if (!$script:NKQuickAccess.Count) { return }
++        $group = [Windows.Forms.TreeNode]::new('Windows 바로 가기')
++        $group.Name = '<quick>'
++        $group.ImageKey = $group.SelectedImageKey = $fk
++        $group.ToolTipText = 'Windows 탐색기 빠른 액세스의 고정 · 자주 쓰는 폴더'
++        $group.Tag = [pscustomobject]@{ Path = $null; Loaded = $true; Loading = $false }
++        foreach ($q in $script:NKQuickAccess) { [void]$group.Nodes.Add((New-NKTreeNode $q.Name $q.Path $fk)) }
++        $pos = $t.Nodes.IndexOfKey('<favorites>')
++        if ($pos -lt 0) {
++            $pos = -1
++            for ($j = 0; $j -lt $t.Nodes.Count; $j++) { if ($t.Nodes[$j].ImageKey -ne 'k<drive>') { $pos = $j } else { break } }
++        }
++        $t.Nodes.Insert($pos + 1, $group)
++        $group.Expand()
++    } finally { $t.EndUpdate() }
++}
++
++function Get-NKPathChain([string]$Path) {
++    $chain = [Collections.Generic.List[string]]::new()
++    $p = ConvertTo-NKPath $Path
++    while ($p) { $chain.Insert(0, $p); $p = Get-NKParent $p }
++    return , $chain.ToArray()
++}
++
++function Get-NKRootText([string]$Path) {
++    if ($Path -match '^[A-Z]:\\$') {
++        $type = ''
++        try { $type = ([IO.DriveInfo]::new($Path)).DriveType.ToString() } catch { }
++        $label = @{ Fixed='로컬 디스크'; Network='네트워크 드라이브'; Removable='이동식 디스크'; CDRom='CD 드라이브' }[$type]
++        if ($label) { return '{0} ({1})' -f $label, $Path.Substring(0,2) }
++        return $Path.Substring(0,2)
++    }
++    return $Path
++}
++
++function New-NKTreeNode([string]$Text, [string]$Path, [string]$ImageKey) {
++    $n = [Windows.Forms.TreeNode]::new($Text)
++    $n.Name = $Path
++    $n.ImageKey = $n.SelectedImageKey = $ImageKey
++    $n.ToolTipText = $Path
++    $n.Tag = [pscustomobject]@{ Path = $Path; Loaded = $false; Loading = $false }
++    $dummy = [Windows.Forms.TreeNode]::new('…')
++    $dummy.ForeColor = [Drawing.Color]::Gray
++    [void]$n.Nodes.Add($dummy)
++    return $n
++}
++
++function Get-NKTreeFolderKey { (Get-NKKind '' $true).Key }
++
++function Test-NKTreeOnPath([string]$Current, [string]$Path) {
++    if (!$Current -or !$Path) { return $false }
++    if ($Current.Equals($Path, [StringComparison]::OrdinalIgnoreCase)) { return $true }
++    return $Current.StartsWith($Path.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)
++}
++
++function Get-NKTreeInfo([int]$Owner) {
++    if ($Owner -lt 0) { return $script:NKSharedTree }
++    return $script:NKViews[$Owner].TreeInfo
++}
++
++function Initialize-NKTreeRoots($Info) {
++    $t = $Info.Tree
++    $fk = Get-NKTreeFolderKey
++    $t.BeginUpdate()
++    try {
++        $t.Nodes.Clear()
++        $special = [ordered]@{ DesktopDirectory='바탕 화면'; MyDocuments='문서'; UserProfile='사용자 폴더' }
++        foreach ($key in $special.Keys) {
++            try {
++                $p = [Environment]::GetFolderPath($key, 'DoNotVerify')
++                if ($p) { [void]$t.Nodes.Add((New-NKTreeNode $special[$key] (ConvertTo-NKPath $p) $fk)) }
++            } catch { }
++        }
++        $favorites = @()
++        try { $favorites = @(Get-NKFavorites) } catch { }
++        if ($favorites.Count) {
++            $group = [Windows.Forms.TreeNode]::new('즐겨찾기')
++            $group.Name = '<favorites>'
++            $group.ImageKey = $group.SelectedImageKey = $fk
++            $group.Tag = [pscustomobject]@{ Path = $null; Loaded = $true; Loading = $false }
++            foreach ($p in $favorites) { [void]$group.Nodes.Add((New-NKTreeNode ($p.TrimEnd('\') -split '\\')[-1] $p $fk)) }
++            [void]$t.Nodes.Add($group)
++            $group.Expand()
++        }
++        foreach ($d in [Environment]::GetLogicalDrives()) {
++            try {
++                $p = ConvertTo-NKPath $d
++                [void]$t.Nodes.Add((New-NKTreeNode (Get-NKRootText $p) $p 'k<drive>'))
++            } catch { }
++        }
++    } finally { $t.EndUpdate() }
++    Update-NKTreeQuick $Info
++    $Info.Ready = $true
++}
++
++function Add-NKTreeChildSorted($Parent, $Child) {
++    $nodes = $Parent.Nodes
++    for ($j = $nodes.Count - 1; $j -ge 0; $j--) { if (!$nodes[$j].Name) { $nodes.RemoveAt($j) } }
++    $pos = $nodes.Count
++    for ($j = 0; $j -lt $nodes.Count; $j++) {
++        if ($script:NKTreeCompare.Compare($nodes[$j].Text, $Child.Text) -gt 0) { $pos = $j; break }
++    }
++    $nodes.Insert($pos, $Child)
++}
++
++# 경로까지 노드를 만들고(형제는 나중에 채움) 펼쳐서 선택한다. 선택한 노드를 돌려준다.
++function Show-NKTreePath($Info, [string]$Path) {
++    $t = $Info.Tree
++    if (!$Info.Ready) { Initialize-NKTreeRoots $Info }
++    $chain = Get-NKPathChain $Path
++    $Info.Path = $chain[-1]
++    $fk = Get-NKTreeFolderKey
++    $toLoad = [Collections.Generic.List[object]]::new()
++    $node = $null
++    $script:NKTreeSyncing = $true
++    $t.BeginUpdate()
++    try {
++        for ($k = 0; $k -lt $chain.Count; $k++) {
++            $p = $chain[$k]
++            $nodes = if ($null -eq $node) { $t.Nodes } else { $node.Nodes }
++            $idx = $nodes.IndexOfKey($p)
++            if ($idx -ge 0) { $child = $nodes[$idx] }
++            elseif ($null -eq $node) {
++                $child = New-NKTreeNode (Get-NKRootText $p) $p 'k<drive>'
++                [void]$t.Nodes.Add($child)
++            } else {
++                $child = New-NKTreeNode ([IO.Path]::GetFileName($p)) $p $fk
++                Add-NKTreeChildSorted $node $child
++            }
++            if ($null -ne $node) {
++                if (!$node.Tag.Loaded -and !$node.Tag.Loading) { $toLoad.Add($node) }
++                if (!$node.IsExpanded) { $node.Expand() }
++            }
++            $node = $child
++        }
++        $t.SelectedNode = $node
++        $node.EnsureVisible()
++    } finally {
++        $t.EndUpdate()
++        $script:NKTreeSyncing = $false
++    }
++    if ($toLoad.Count) { Start-NKTreeLoad $Info $toLoad.ToArray() "tree$($Info.Owner)" }
++    return $node
++}
++
++function Start-NKTreeLoad($Info, [object[]]$Nodes, [string]$Key) {
++    if ($script:NKTreeNoLoad -or !$Nodes.Count) { return }
++    $batch = $Key -eq "tree$($Info.Owner)"
++    if ($batch -and $Info.Batch) { foreach ($n in $Info.Batch.Nodes) { if ($n.Tag) { $n.Tag.Loading = $false } } }
++    foreach ($n in $Nodes) { $n.Tag.Loading = $true }
++    $ctx = [pscustomobject]@{ Kind = 'Tree'; Info = $Info; Nodes = $Nodes }
++    try {
++        Start-NKJob $Key $script:NKTreeWorker @(, [string[]]@($Nodes | ForEach-Object { $_.Tag.Path })) $ctx
++        if ($batch) { $Info.Batch = $ctx }
++    } catch {
++        foreach ($n in $Nodes) { $n.Tag.Loading = $false }
++        Set-NKNotice "폴더 트리를 불러오지 못했습니다. $($_.Exception.Message)"
++    }
++}
++
++# 하위 폴더 목록으로 자식 노드를 맞춘다. 펼친 하위 구조와 현재 경로 위의 노드는 유지한다.
++function Set-NKTreeChildren($Info, $Node, [string[]]$Names, [bool]$More = $false) {
++    $t = $Node.TreeView
++    if (!$t -or !$Node.Tag -or !$Node.Tag.Path) { return }
++    $arr = @($Names | Where-Object { $_ })
++    if ($arr.Count -gt $script:NKTreeLimit) { $arr = $arr[0..($script:NKTreeLimit - 1)]; $More = $true }
++    $arr = [string[]]$arr
++    [Array]::Sort($arr, $script:NKTreeCompare)
++    $base = $Node.Tag.Path.TrimEnd('\')
++    $existing = @($Node.Nodes | Where-Object { $_.Name })
++    # 이미 같은 목록이면 건드리지 않는다.
++    if ($Node.Tag.Loaded -and $existing.Count -eq $arr.Count -and $Node.Nodes.Count -eq $arr.Count) {
++        $same = $true
++        for ($j = 0; $j -lt $arr.Count; $j++) { if ($existing[$j].Text -cne $arr[$j]) { $same = $false; break } }
++        if ($same) { $Node.Tag.Loading = $false; return }
++    }
++    $kept = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
++    foreach ($c in $existing) { $kept[$c.Name] = $c }
++    $wanted = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
++    $fk = Get-NKTreeFolderKey
++    $list = [Collections.Generic.List[object]]::new()
++    foreach ($name in $arr) {
++        $p = "$base\$name"
++        [void]$wanted.Add($p)
++        if ($kept.ContainsKey($p)) { $list.Add($kept[$p]) } else { $list.Add((New-NKTreeNode $name $p $fk)) }
++    }
++    # 목록에 없지만(숨김 폴더 등) 현재 경로 위에 있는 노드는 남긴다.
++    foreach ($c in $existing) {
++        if ($wanted.Contains($c.Name) -or !(Test-NKTreeOnPath $Info.Path $c.Name)) { continue }
++        $pos = $list.Count
++        for ($j = 0; $j -lt $list.Count; $j++) { if ($script:NKTreeCompare.Compare($list[$j].Text, $c.Text) -gt 0) { $pos = $j; break } }
++        $list.Insert($pos, $c)
++    }
++    if ($More) {
++        $note = [Windows.Forms.TreeNode]::new("… $($script:NKTreeLimit)개까지만 표시")
++        $note.ForeColor = [Drawing.Color]::Gray
++        $note.Name = ''
++        $list.Add($note)
++    }
++    # 다시 붙이는 노드의 펼침 상태를 기억했다가 되살린다.
++    $expanded = [Collections.Generic.List[object]]::new()
++    $stack = [Collections.Generic.Stack[object]]::new()
++    foreach ($c in $existing) { $stack.Push($c) }
++    while ($stack.Count) {
++        $c = $stack.Pop()
++        if (!$c.IsExpanded) { continue }
++        $expanded.Add($c)
++        foreach ($g in $c.Nodes) { if ($g.Name) { $stack.Push($g) } }
++    }
++    $selected = $t.SelectedNode
++    $script:NKTreeSyncing = $true
++    $t.BeginUpdate()
++    try {
++        $Node.Nodes.Clear()
++        if ($list.Count) { $Node.Nodes.AddRange([Windows.Forms.TreeNode[]]$list.ToArray()) }
++        $Node.Tag.Loaded = $true
++        $Node.Tag.Loading = $false
++        foreach ($c in ($expanded | Sort-Object { $_.Level })) { if ($c.TreeView) { $c.Expand() } }
++        if ($selected -and $selected.TreeView -and $t.SelectedNode -ne $selected) { $t.SelectedNode = $selected }
++    } finally {
++        $t.EndUpdate()
++        $script:NKTreeSyncing = $false
++    }
++}
++
++function Complete-NKTreeJob($Job) {
++    $ctx = $Job.Context
++    $info = $ctx.Info
++    if ([object]::ReferenceEquals($info.Batch, $ctx)) { $info.Batch = $null }
++    $r = $Job.Result
++    $items = $null
++    $errors = $null
++    if ($r) {
++        $prop = $r.PSObject.Properties['Items']
++        if ($prop) { $items = $prop.Value }
++        $prop = $r.PSObject.Properties['Errors']
++        if ($prop) { $errors = $prop.Value }
++    }
++    foreach ($node in $ctx.Nodes) {
++        if (!$node.Tag) { continue }
++        $node.Tag.Loading = $false
++        if (!$node.TreeView) { continue }
++        $p = $node.Tag.Path
++        if ($items -and $items.ContainsKey($p)) {
++            Set-NKTreeChildren $info $node $items[$p].Names $items[$p].More
++        } elseif ($errors -and $errors.ContainsKey($p)) {
++            $node.ToolTipText = "$p`n열 수 없음 · $($errors[$p])"
++            Set-NKTreeChildren $info $node @() $false
++        } elseif ($node.Nodes.Count -eq 1 -and !$node.Nodes[0].Name) {
++            $node.Nodes[0].Text = '…'
++        }
++    }
++}
++
++# 칸의 현재 폴더를 그 칸을 보여 주는 트리에 반영한다. Names가 있으면 그 폴더의 하위 폴더로 채운다.
++function Sync-NKTreesForPane([int]$Index, $Names = $null) {
++    $s = $script:NKSession
++    if (!$s -or $s.Tree -eq 'Off' -or !$script:NKViews) { return }
++    $path = (Get-NKCurrentTab $Index).Path
++    $targets = @()
++    if ($s.Tree -eq 'Shared' -and $Index -eq $s.Active) { $targets = @($script:NKSharedTree) }
++    if ($s.Tree -eq 'Pane') { $targets = @($script:NKViews[$Index].TreeInfo) }
++    foreach ($info in $targets) {
++        $node = Show-NKTreePath $info $path
++        if ($null -ne $Names -and $node) { Set-NKTreeChildren $info $node ([string[]]@($Names)) }
++    }
++    if ($s.Tree -eq 'Shared' -and $script:NKTreeTitle) { $script:NKTreeTitle.Text = "  폴더 트리 · $($s.Active + 1)칸" }
++}
++
++function Invoke-NKTreeOpen($Info, $Node, [bool]$NewTab) {
++    if (!$Node -or !$Node.Tag -or !$Node.Tag.Path) { return }
++    $index = if ($Info.Owner -lt 0) { $script:NKSession.Active } else { $Info.Owner }
++    Set-NKActive $index
++    if ($NewTab) { Open-NKTab $index $Node.Tag.Path } else { Navigate-NK $index $Node.Tag.Path }
++}
++
++function New-NKTreeMenu($Info) {
++    $menu = [Windows.Forms.ContextMenuStrip]::new()
++    $menu.Tag = $Info
++    $entries = [ordered]@{ Open='열기'; OpenTab='새 탭에서 열기'; CopyPath='경로 복사'; Reload='하위 폴더 새로 고침'; Rebuild='트리 처음부터 다시 만들기' }
++    foreach ($key in $entries.Keys) {
++        $item = $menu.Items.Add($entries[$key])
++        $item.Tag = $key
++        $item.add_Click({
++            try {
++                $info = $this.Owner.Tag
++                $node = $info.MenuNode
++                switch ($this.Tag) {
++                    'Open' { Invoke-NKTreeOpen $info $node $false }
++                    'OpenTab' { Invoke-NKTreeOpen $info $node $true }
++                    'CopyPath' { if ($node -and $node.Tag.Path) { [Windows.Forms.Clipboard]::SetText($node.Tag.Path) } }
++                    'Reload' {
++                        if ($node -and $node.Tag.Path) {
++                            $node.Tag.Loaded = $false
++                            Start-NKTreeLoad $info @($node) "tree$($info.Owner)|$($node.Tag.Path)"
++                        }
++                    }
++                    'Rebuild' {
++                        Start-NKQuickLoad
++                        Initialize-NKTreeRoots $info
++                        if ($info.Path) { [void](Show-NKTreePath $info $info.Path) }
++                    }
++                }
++            } catch { Set-NKNotice $_.Exception.Message }
++        })
++    }
++    return $menu
++}
++
++function New-NKTree([int]$Owner) {
++    $t = [Windows.Forms.TreeView]::new()
++    $t.Dock = 'Fill'
++    $t.BorderStyle = 'None'
++    $t.HideSelection = $false
++    $t.ShowLines = $false
++    $t.FullRowSelect = $true
++    $t.HotTracking = $true
++    $t.ShowNodeToolTips = $true
++    $t.ItemHeight = 20
++    $t.ImageList = $script:NKIcons
++    $t.Tag = $Owner
++    $info = [pscustomobject]@{ Owner = $Owner; Tree = $t; Ready = $false; Path = ''; Batch = $null; MenuNode = $null; Menu = $null }
++    $info.Menu = New-NKTreeMenu $info
++    $t.add_BeforeExpand({
++        param($sender,$e)
++        try {
++            $n = $e.Node
++            $tag = $n.Tag
++            if ($script:NKTreeSyncing -or !$tag -or !$tag.Path -or $tag.Loaded -or $tag.Loading) { return }
++            $info = Get-NKTreeInfo ([int]$sender.Tag)
++            if ($n.Nodes.Count -eq 1 -and !$n.Nodes[0].Name) { $n.Nodes[0].Text = '불러오는 중…' }
++            Start-NKTreeLoad $info @($n) "tree$($info.Owner)|$($tag.Path)"
++        } catch { Set-NKNotice $_.Exception.Message }
++    })
++    $t.add_NodeMouseClick({
++        param($sender,$e)
++        try {
++            if ($sender.HitTest($e.Location).Location -eq 'PlusMinus') { return }
++            $info = Get-NKTreeInfo ([int]$sender.Tag)
++            if ($e.Button -eq 'Left') { Invoke-NKTreeOpen $info $e.Node $false }
++            elseif ($e.Button -eq 'Middle') { Invoke-NKTreeOpen $info $e.Node $true }
++            elseif ($e.Button -eq 'Right') {
++                $info.MenuNode = $e.Node
++                $hasPath = [bool]($e.Node.Tag -and $e.Node.Tag.Path)
++                foreach ($item in $info.Menu.Items) { $item.Enabled = $hasPath -or $item.Tag -eq 'Rebuild' }
++                $info.Menu.Show($sender, $e.Location)
++            }
++        } catch { Set-NKNotice $_.Exception.Message }
++    })
++    $t.add_KeyDown({
++        param($sender,$e)
++        try {
++            if ($e.KeyCode -ne 'Return' -or !$sender.SelectedNode) { return }
++            $e.SuppressKeyPress = $true
++            Invoke-NKTreeOpen (Get-NKTreeInfo ([int]$sender.Tag)) $sender.SelectedNode ([bool]$e.Control)
++        } catch { Set-NKNotice $_.Exception.Message }
++    })
++    return $info
++}
++
++function Set-NKTreeMode([string]$Mode) {
++    if ($Mode -notin 'Off','Shared','Pane') { return }
++    $script:NKSession.Tree = $Mode
++    Set-NKDirty
++    Update-NKTreeVisibility
++}
++
++function Update-NKTreeVisibility {
++    $mode = $script:NKSession.Tree
++    $script:NKTreeHost.Width = $script:NKSession.TreeWidth
++    $script:NKTreeHost.Visible = $script:NKTreeSplitter.Visible = ($mode -eq 'Shared')
++    foreach ($v in $script:NKViews) {
++        $v.TreeInfo.Tree.Width = $script:NKSession.PaneTreeWidth
++        $v.TreeInfo.Tree.Visible = $v.TreeSplitter.Visible = ($mode -eq 'Pane')
++    }
++    if ($script:NKForm) { $script:NKForm.PerformLayout() }
++    Set-NKSplitSizes
++    if ($mode -eq 'Shared') { Sync-NKTreesForPane $script:NKSession.Active }
++    elseif ($mode -eq 'Pane') { foreach ($i in (Get-NKVisiblePanes)) { Sync-NKTreesForPane $i } }
++}
++
+ # Taskbar.ps1
+ # 작업 표시줄에서 PowerShell 묶음과 분리해 전용 아이콘으로 보이게 한다.
+ # 창 아이콘은 Add-Type 없이도 적용되고, 묶음 분리·고정 시 다시 실행·콘솔 숨김은 Add-Type이 허용될 때만 동작한다.
+@@ -1960,6 +2670,8 @@
+                     'Go' { Navigate-NK $idx $target }
+                     'Tab' { Open-NKTab $idx $target }
+                     'View' { $script:NKViews[$idx].List.View = $target }
++                    'NewTab' { Set-NKNewTabMode $target }
++                    'Tree' { Set-NKTreeMode $target }
+                     'Send' {
+                         if (!$target) {
+                             $picker = [Windows.Forms.FolderBrowserDialog]::new()
+@@ -1979,6 +2691,26 @@
+     return $item
+ }
+ 
++function Add-NKNewTabItems($Items, $Context) {
++    $s = $script:NKSession
++    foreach ($mode in 'Current','Home','Desktop','Documents') {
++        $item = Add-NKExtraItem $Items $script:NKNewTabLabels[$mode] NewTab $mode $Context
++        $item.Checked = $s.NewTab -eq $mode
++    }
++    $text = if ($s.NewTabPath) { "지정 폴더  $($s.NewTabPath)" } else { '지정 폴더…' }
++    $item = Add-NKExtraItem $Items $text NewTab 'Custom' $Context
++    $item.Checked = $s.NewTab -eq 'Custom'
++    [void](Add-NKExtraItem $Items '다른 폴더 지정…' NewTab 'Pick' $Context)
++}
++
++function Add-NKTreeItems($Items, $Context) {
++    $modes = [ordered]@{ Off='트리 끄기'; Shared='공통 트리 (맨 왼쪽 · 선택한 칸을 따라감)'; Pane='칸별 트리 (각 칸 왼쪽)' }
++    foreach ($mode in $modes.Keys) {
++        $item = Add-NKExtraItem $Items $modes[$mode] Tree $mode $Context
++        $item.Checked = $script:NKSession.Tree -eq $mode
++    }
++}
++
+ function Invoke-NKExtra {
+     param($Action,$Index,$Paths)
+     if ($Action -eq 'MultiOpen') { Show-NKMultiOpen $Index; return }
+@@ -2008,6 +2740,12 @@
+ Enter / Ctrl+Enter    열기 / 폴더를 새 탭으로 열기
+ Ctrl+A / Ctrl+C / Ctrl+X / Ctrl+V    전체 선택 / 복사 / 잘라내기 / 붙여넣기
+ Ctrl+Shift+N / F2 / Delete    새 폴더 / 이름 변경 / 삭제
++이름은 목록에서 바로 고칩니다. Enter 확정 · Esc 취소. 새 폴더는 만든 뒤 바로 이름을 고칠 수 있습니다.
++
++탭 줄의 빈 곳을 클릭하면 새 탭이 열립니다. 오른쪽 클릭(또는 + 버튼 오른쪽 클릭, 보기 메뉴)으로 새 탭에 보여줄 폴더를 고릅니다.
++폴더 트리 버튼으로 공통 트리(맨 왼쪽, 선택한 칸을 따라감)나 칸별 트리를 켜고 끕니다.
++트리에서 폴더를 클릭하면 그 칸이 바로 이동하고, 가운데 버튼은 새 탭으로 엽니다. 오른쪽 클릭 메뉴로 새로 고칠 수 있습니다.
++트리와 즐겨찾기 메뉴의 'Windows 바로 가기'는 Windows 탐색기 빠른 액세스(고정 · 자주 쓰는 폴더)를 그대로 보여 줍니다.
+ 
+ 마우스 가운데 버튼으로 탭을 닫거나 폴더를 새 탭에 열 수 있습니다.
+ 파일을 끌어 놓으면 복사하고 Shift를 누른 채 놓으면 이동합니다.
+@@ -2053,6 +2791,13 @@
+                     $path = [Environment]::GetFolderPath($key,'DoNotVerify')
+                     if ($path) { [void](Add-NKExtraItem $items $locations[$key] Go $path $ctx) }
+                 }
++                if ($script:NKQuickAccess.Count) {
++                    $quick = Add-NKExtraItem $items 'Windows 바로 가기' $null $null $ctx
++                    foreach ($q in $script:NKQuickAccess) {
++                        $qi = Add-NKExtraItem $quick.DropDownItems $q.Name Go $q.Path $ctx
++                        $qi.ToolTipText = $q.Path
++                    }
++                }
+                 $drives = Add-NKExtraItem $items '드라이브' $null $null $ctx
+                 foreach ($drive in [Environment]::GetLogicalDrives()) {
+                     [void](Add-NKExtraItem $drives.DropDownItems $drive Go $drive $ctx)
+@@ -2064,9 +2809,22 @@
+                     $item = Add-NKExtraItem $items $modes[$mode] View $mode $ctx
+                     $item.Checked = $script:NKViews[$Index].List.View -eq $mode
+                 }
++                [void]$items.Add([Windows.Forms.ToolStripSeparator]::new())
++                $sub = Add-NKExtraItem $items '새 탭에 보여줄 폴더' $null $null $ctx
++                Add-NKNewTabItems $sub.DropDownItems $ctx
++                $sub = Add-NKExtraItem $items '폴더 트리' $null $null $ctx
++                Add-NKTreeItems $sub.DropDownItems $ctx
++            }
++            'Tree' { Add-NKTreeItems $items $ctx }
++            'NewTabMenu' {
++                [void](Add-NKExtraItem $items '새 탭 열기' Tab (Get-NKNewTabPath $Index) $ctx)
++                [void]$items.Add([Windows.Forms.ToolStripSeparator]::new())
++                $head = Add-NKExtraItem $items '새 탭에 보여줄 폴더' $null $null $ctx
++                $head.Enabled = $false
++                Add-NKNewTabItems $items $ctx
+             }
+             { $_ -in 'CopyTo','MoveTo' } {
+-                for ($i=0; $i -lt $script:NKSession.Count; $i++) {
++                foreach ($i in (Get-NKVisiblePanes)) {
+                     if ($i -eq $Index -or $script:NKPending.ContainsKey($i) -or $script:NKResults.ContainsKey($i)) { continue }
+                     $pane = $script:NKSession.Panes[$i]
+                     $dest = $pane.Tabs[$pane.Selected].Path
+@@ -4794,7 +5552,7 @@
+ 
+ function Set-NKActive {
+     param([int]$Index)
+-    if ($script:NKRendering -or $Index -ge $script:NKSession.Count) { return }
++    if ($script:NKRendering -or !(Test-NKPaneVisible $Index)) { return }
+     $old = $script:NKSession.Active
+     if ($old -eq $Index) { return }
+     $script:NKSession.Active = $Index
+@@ -4802,6 +5560,7 @@
+     Update-NKHeader $old
+     Update-NKHeader $Index
+     if ($script:NKResults.ContainsKey($Index)) { $script:NKViews[$Index].Back.Enabled = $true }
++    try { Sync-NKTreesForPane $Index } catch { }
+ }
+ 
+ # 입력 순서와 포커스를 기억해 늦게 끝난 검색이 새 입력을 방해하지 않게 한다.
+@@ -4898,12 +5657,14 @@
+     $tab = Get-NKCurrentTab $i
+     if ($req.TabId -ne $tab.Id -or $script:NKPending[$i] -ne $req) { return }
+     $script:NKPending.Remove($i)
++    if ($script:NKLabelEditing -and $req.Mode -eq 'Refresh') { Request-NKRefresh; return }
+     $v = $script:NKViews[$i]
+     $result = $Job.Result
+     if (!$result.Ok) {
+         $v.Status.Text = $result.Message
+         Set-NKNotice $result.Message
+         if (!$v.Address.Focused -and $req.Address -ceq $v.Address.Text) { $v.Address.Text = $tab.Path }
++        try { Sync-NKTreesForPane $i } catch { }
+         return
+     }
+     $message = $result.Message
+@@ -4945,7 +5706,22 @@
+         $first.Focused = $true
+         [void]$v.List.Focus()
+     }
++    if (!$isSearch) {
++        try { Sync-NKTreesForPane $i @(foreach ($row in $result.Rows) { if ($row.IsDir) { $row.Name } }) }
++        catch { Set-NKNotice "폴더 트리 · $($_.Exception.Message)" }
++    }
+     Select-NKRow $v $req.SelectPath
++    $after = $script:NKRenameAfter
++    if ($after -and !$isSearch -and $i -eq $script:NKSession.Active) {
++        if ($after.Until -lt [datetime]::UtcNow) { $script:NKRenameAfter = $null }
++        elseif ((Get-NKParent $after.Path) -eq $tab.Path) {
++            $script:NKRenameAfter = $null
++            $v.List.SelectedItems.Clear()
++            Select-NKRow $v $after.Path
++            if ($v.List.SelectedItems.Count -eq 1) { Start-NKRename $i }
++        }
++    }
++
+ }
+ 
+ function Select-NKRow {
+@@ -4989,6 +5765,7 @@
+     $script:NKResultCache.Remove($tab.Id)
+     $v.Filter.Clear()
+     Update-NKHeader $Index
++    try { Sync-NKTreesForPane $Index } catch { }
+     if ($cached -and $cached.Path -eq $tab.Path -and !$SelectPath) {
+         $script:NKPending.Remove($Index)
+         Stop-NKJob "pane$Index"
+@@ -5016,6 +5793,44 @@
+     Select-NKTab $Index $pos $SelectPath
+ }
+ 
++$script:NKNewTabLabels = [ordered]@{ Current='현재 폴더'; Home='사용자 폴더'; Desktop='바탕 화면'; Documents='문서'; Custom='지정 폴더' }
++
++function Get-NKNewTabPath([int]$Index) {
++    $s = $script:NKSession
++    $path = switch ($s.NewTab) {
++        'Home' { [Environment]::GetFolderPath('UserProfile') }
++        'Desktop' { [Environment]::GetFolderPath('DesktopDirectory') }
++        'Documents' { [Environment]::GetFolderPath('MyDocuments') }
++        'Custom' { $s.NewTabPath }
++        default { $null }
++    }
++    if ($path) { try { return ConvertTo-NKPath $path } catch { } }
++    return (Get-NKCurrentTab $Index).Path
++}
++
++function Open-NKNewTab([int]$Index) { Open-NKTab $Index (Get-NKNewTabPath $Index) }
++
++function Set-NKNewTabMode([string]$Mode) {
++    $s = $script:NKSession
++    if ($Mode -eq 'Custom' -and !$s.NewTabPath) { $Mode = 'Pick' }
++    if ($Mode -eq 'Pick') {
++        $picker = [Windows.Forms.FolderBrowserDialog]::new()
++        try {
++            $picker.Description = '새 탭에 보여줄 폴더'
++            if ($s.NewTabPath) { $picker.SelectedPath = $s.NewTabPath }
++            if ($picker.ShowDialog($script:NKForm) -ne 'OK') { return }
++            $s.NewTabPath = ConvertTo-NKPath $picker.SelectedPath
++        } finally { $picker.Dispose() }
++        $Mode = 'Custom'
++    }
++    if (!$script:NKNewTabLabels.Contains($Mode)) { return }
++    $s.NewTab = $Mode
++    Set-NKDirty
++    $label = $script:NKNewTabLabels[$Mode]
++    if ($Mode -eq 'Custom') { $label += "  $($s.NewTabPath)" }
++    Set-NKNotice "새 탭에 보여줄 폴더: $label"
++}
++
+ function Close-NKTab {
+     param([int]$Index, [int]$Position)
+     $pane = $script:NKSession.Panes[$Index]
+@@ -5042,18 +5857,20 @@
+ 
+ function Switch-NKLayout {
+     param([string]$Layout)
+-    $old = $script:NKSession.Count
+     if ($Layout -eq $script:NKSession.Layout) { [void]$script:NKViews[$script:NKSession.Active].List.Focus(); return }
++    $oldLayout = $script:NKSession.Layout
++    $oldVisible = @(Get-NKVisiblePanes)
+     Set-NKSessionLayout $script:NKSession $Layout
+-    $Count = $script:NKSession.Count
+-    if ($script:NKSession.Active -ge $Count) { $script:NKSession.Active = $Count - 1 }
++    $script:NKSession.Active = Get-NKPaneAtSamePlace $oldLayout $script:NKSession.Layout $script:NKSession.Active
+     Set-NKDirty
+     $script:NKRendering = $true
+     try { Set-NKLayout } finally { $script:NKRendering = $false }
+-    for ($i = 0; $i -lt $Count; $i++) {
+-        if ($i -ge $old -and !$script:NKResults.ContainsKey($i)) { Select-NKTab $i $script:NKSession.Panes[$i].Selected }
++    foreach ($i in (Get-NKVisiblePanes)) {
++        if ($oldVisible -notcontains $i -and !$script:NKResults.ContainsKey($i)) { Select-NKTab $i $script:NKSession.Panes[$i].Selected }
+         else { Update-NKHeader $i }
+     }
++    foreach ($i in $oldVisible) { if (!(Test-NKPaneVisible $i)) { Update-NKHeader $i } }
++    try { Sync-NKTreesForPane $script:NKSession.Active } catch { }
+     [void]$script:NKViews[$script:NKSession.Active].List.Focus()
+ }
+ 
+@@ -5108,7 +5925,8 @@
+         { $_ -in 'Find','LocalFind','Query','LocalQuery','Full','Windows' } { Invoke-NKSearchInput $Action $Index }
+         Filter { [void]$v.Filter.Focus(); $v.Filter.SelectAll() }
+         Escape { Exit-NKSearch $Index }
+-        AddTab { Open-NKTab $Index }
++        Rename { Start-NKRename $Index }
++        AddTab { Open-NKNewTab $Index }
+         Reopen {
+             if ($script:NKClosedPath.ContainsKey($Index)) {
+                 Open-NKTab $Index $script:NKClosedPath[$Index]
+@@ -5124,7 +5942,7 @@
+             try { foreach ($item in $v.List.Items) { $item.Selected = $true } }
+             finally { $v.List.EndUpdate() }
+         }
+-        { $_ -in 'Favorites','MultiOpen','View','Help' } { Invoke-NKExtra $Action $Index $paths }
++        { $_ -in 'Favorites','MultiOpen','View','Tree','Help' } { Invoke-NKExtra $Action $Index $paths }
+         default {
+             if ($script:NKPending.ContainsKey($Index)) { throw '조회 완료 후 다시 시도하세요.' }
+             if ($search -and $Action -in 'Paste','NewFolder','Explorer','Delete','Cut','Rename','MoveTo') { throw '먼저 대상 폴더를 여세요.' }
+@@ -5151,12 +5969,15 @@
+                 else { throw '목록에서 항목을 선택하세요.' }
+             }
+             Invoke-NKAction $Action $paths $dir
++            if ($Action -eq 'NewFolder' -and $script:NKRenameAfter) { Navigate-NK $Index $dir Refresh }
++
+         }
+     }
+ }
+ 
+ function Invoke-NKKey {
+     param($KeyEvent)
++    if ($script:NKLabelEditing) { return }
+     $i = $script:NKSession.Active
+     $v = $script:NKViews[$i]
+     $code = $KeyEvent.KeyCode.ToString()
+@@ -5170,10 +5991,12 @@
+         if ($code -eq 'Enter' -and $v.List.Focused) { $action = 'Properties' }
+         if ($code -match '^(?:D|NumPad)([1-4])$') {
+             $target = [int]$Matches[1] - 1
+-            if ($target -lt $script:NKSession.Count) { $action = 'Pane' }
++            if (Test-NKPaneVisible $target) { $action = 'Pane' }
+         }
+     } elseif ($code -eq 'F6') {
+-        $target = ($i + 1) % $script:NKSession.Count
++        $visible = @(Get-NKVisiblePanes)
++        $target = $visible[0]
++        foreach ($p in $visible) { if ($p -gt $i) { $target = $p; break } }
+         $action = 'Pane'
+     } elseif ($code -eq 'F5') { $action = 'Refresh' }
+     elseif ($code -eq 'F3') { $action = 'Filter' }
+@@ -5240,7 +6063,7 @@
+         $script:NKFilterEdited[$this.Tag] = $script:NKEditSerial
+     })
+     $View.List.add_Leave({ $script:NKFocusSerial++ })
+-    foreach ($control in @($View.Root,$View.List,$View.Address,$View.Filter,$View.Tabs)) {
++    foreach ($control in @($View.Root,$View.List,$View.Address,$View.Filter,$View.Tabs,$View.TreeInfo.Tree)) {
+         $control.add_Enter({
+             try { Set-NKActive (Get-NKControlIndex $this) } catch { Set-NKNotice $_.Exception.Message }
+         })
+@@ -5255,6 +6078,30 @@
+             } catch { Set-NKNotice $_.Exception.Message }
+         })
+     }
++    $View.AddTab.add_MouseUp({
++        param($sender,$e)
++        if ($e.Button -ne 'Right') { return }
++        try {
++            $index = Get-NKControlIndex $sender
++            Set-NKActive $index
++            Invoke-NKExtra NewTabMenu $index @()
++        } catch { Set-NKNotice $_.Exception.Message }
++    })
++    foreach ($tb in $View.PaneTools) {
++        $tb.add_Click({
++            try {
++                $index = Get-NKControlIndex $this
++                Set-NKActive $index
++                if ($this.Tag -eq 'More') {
++                    $script:NKListMenu.Show($this, [Drawing.Point]::new(0, $this.Height))
++                } else {
++                    [void]$script:NKViews[$index].List.Focus()
++                    Invoke-NKCommand $this.Tag $index
++                }
++            } catch { Set-NKNotice $_.Exception.Message }
++        })
++    }
++
+     $View.Tabs.add_SelectedIndexChanged({
+         if ($script:NKRendering -or $this.SelectedIndex -lt 0) { return }
+         try {
+@@ -5269,14 +6116,42 @@
+         try {
+             $index = Get-NKControlIndex $sender
+             Set-NKActive $index
+-            if ($e.Button -ne 'Middle') { return }
++            $hit = -1
+             for ($n=0; $n -lt $sender.TabCount; $n++) {
+-                if ($sender.GetTabRect($n).Contains($e.Location)) { Close-NKTab $index $n; break }
++                if ($sender.GetTabRect($n).Contains($e.Location)) { $hit = $n; break }
++            }
++            if ($hit -ge 0) {
++                if ($e.Button -eq 'Middle') { Close-NKTab $index $hit }
++                return
+             }
++            # 탭 머리글 줄 높이 안의 빈 곳만 (아래쪽 몇 픽셀의 탭 페이지 영역은 제외)
++            if ($sender.TabCount -gt 0 -and $e.Y -gt $sender.GetTabRect(0).Bottom + 2) { return }
++            if ($e.Button -eq 'Left') { Invoke-NKCommand AddTab $index }
++            elseif ($e.Button -eq 'Right') { Invoke-NKExtra NewTabMenu $index @() }
+         } catch { Set-NKNotice $_.Exception.Message }
+     })
+     $list = $View.List
+     $list.ContextMenuStrip = $script:NKListMenu
++    $list.add_BeforeLabelEdit({
++        param($sender,$e)
++        if (!$script:NKRenameArmed) { $e.CancelEdit = $true; return }
++        $script:NKLabelEditing = $true
++    })
++    $list.add_AfterLabelEdit({
++        param($sender,$e)
++        $script:NKLabelEditing = $false
++        try {
++            $index = Get-NKControlIndex $sender
++            $row = $sender.Items[$e.Item].Tag
++            $target = Rename-NKItem $row.FullPath $e.Label
++            if (!$target) { $e.CancelEdit = $true; return }
++            Navigate-NK $index (Get-NKCurrentTab $index).Path Refresh $target
++        } catch {
++            $e.CancelEdit = $true
++            [void][Windows.Forms.MessageBox]::Show($script:NKForm, $_.Exception.Message, '네칸 · 이름 바꾸기', 'OK', 'Warning')
++        }
++    })
++
+     $list.add_MouseDoubleClick({
+         param($sender,$e)
+         try {
+@@ -5345,12 +6220,17 @@
+ 
+ function Invoke-NKTick {
+     foreach ($job in @(Receive-NKJobs)) {
+-        try { Complete-NKNavigation $job } catch { Set-NKNotice $_.Exception.Message }
++        try {
++            if ($job.Key -eq 'quick') { Complete-NKQuickJob $job }
++            elseif ($job.Key -like 'tree*') { Complete-NKTreeJob $job }
++            else { Complete-NKNavigation $job }
++        } catch { Set-NKNotice $_.Exception.Message }
+     }
+     $now = [datetime]::UtcNow
+-    if ($script:NKRefreshAt -le $now) {
++    # 이름을 고치는 동안에는 목록을 다시 그리지 않는다(편집 상자가 닫히므로).
++    if ($script:NKRefreshAt -le $now -and !$script:NKLabelEditing) {
+         $script:NKRefreshAt = [datetime]::MaxValue
+-        for ($i=0; $i -lt $script:NKSession.Count; $i++) {
++        foreach ($i in (Get-NKVisiblePanes)) {
+             if (!$script:NKPending.ContainsKey($i) -and !$script:NKResults.ContainsKey($i)) {
+                 Navigate-NK $i (Get-NKCurrentTab $i).Path Refresh
+             }
+@@ -5432,8 +6312,9 @@
+             $script:NKRendering = $false
+             try {
+                 Set-NKSplitSizes
++                Start-NKQuickLoad
+                 [void]$script:NKViews[$script:NKSession.Active].List.Focus()
+-                for ($i=0; $i -lt $script:NKSession.Count; $i++) {
++                foreach ($i in (Get-NKVisiblePanes)) {
+                     Navigate-NK $i (Get-NKCurrentTab $i).Path
+                 }
+                 if ($script:NKStateWarning) { Set-NKNotice $script:NKStateWarning }
+@@ -5459,10 +6340,14 @@
+                 if ($v.Root -and !$v.Root.IsDisposed) { $v.Root.Dispose() }
+             }
+             if ($script:NKTips) { $script:NKTips.Dispose() }
++            if ($script:NKGlyphFont) { $script:NKGlyphFont.Dispose() }
+             if ($script:NKIcons) { $script:NKIcons.Dispose() }
+             if ($script:NKLayoutImages) { $script:NKLayoutImages.Dispose() }
+         }
++        if ($script:NKSharedTree) { $script:NKSharedTree.Menu.Dispose() }
++        foreach ($v in $script:NKViews) { if ($v.TreeInfo) { $v.TreeInfo.Menu.Dispose() } }
+         if ($script:NKListMenu) { $script:NKListMenu.Dispose() }
++        if ($script:NKGlyphFont) { $script:NKGlyphFont.Dispose() }
+         $lock.Dispose()
+         if ($created) { Close-NKJobs }
+     }
+@@ -5481,6 +6366,7 @@
+             throw "$($issue.Extent.StartLineNumber)행 $($issue.Extent.StartColumnNumber)열 · $($issue.Message)"
+         }
+         $session = New-NKSession 'C:\NeKan-Test'
++        $script:NKTreeNoLoad = $true
+         $script:NKPending = @{}
+         $script:NKResults = @{}
+         $doc = [pscustomobject]@{
+@@ -5520,7 +6406,7 @@
+                 $script:NKForm.PerformLayout()
+                 for ($i = 0; $i -lt 4; $i++) {
+                     $root = $script:NKViews[$i].Root
+-                    if ($i -lt $l.Count) { if (!$root.Parent -or $root.FindForm() -ne $script:NKForm) { throw "$($l.Name) 배치의 $($i+1)칸 구성 오류" } }
++                    if ($l.Panes -contains $i) { if (!$root.Parent -or $root.FindForm() -ne $script:NKForm) { throw "$($l.Name) 배치의 $($i+1)칸 구성 오류" } }
+                     elseif ($root.Parent) { throw "$($l.Name) 배치의 숨김 칸 오류" }
+                 }
+                 if ($script:NKLayoutSplits.Count -ne $l.Count - 1) { throw "$($l.Name) 배치의 분할 수 오류" }
+@@ -5559,6 +6445,64 @@
+             if (!(Test-TBOneShot 'powershell.exe -STA -File C:\a\NeKan.ps1')) { throw '실행 방식 판별 오류 1' }
+             if (Test-TBOneShot 'powershell.exe -NoExit -STA -File C:\a\NeKan.ps1') { throw '실행 방식 판별 오류 2' }
+             if (Test-TBOneShot '"C:\Windows\powershell.exe"') { throw '실행 방식 판별 오류 3' }
++            $chain = Get-NKPathChain 'C:\a\b'
++            if ($chain.Count -ne 3 -or $chain[0] -ne 'C:\' -or $chain[2] -ne 'C:\a\b') { throw '경로 단계 오류' }
++            $chain = Get-NKPathChain '\\srv\share\x'
++            if ($chain.Count -ne 2 -or $chain[0] -ne '\\srv\share') { throw '공유 경로 단계 오류' }
++            $opt = ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 2; active = 0; panes = $legacyPanes } -Depth 6)
++            if ($opt.NewTab -ne 'Current' -or $opt.Tree -ne 'Shared' -or $opt.TreeWidth -ne 220 -or $opt.PaneTreeWidth -ne 170) { throw '옵션 기본값 오류' }
++            $opt = ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 2; active = 0; panes = $legacyPanes; newTab = 'Custom'; newTabPath = 'D:\work\'; tree = 'Pane'; treeWidth = 9999; paneTreeWidth = 10 } -Depth 6)
++            if ($opt.NewTab -ne 'Custom' -or $opt.NewTabPath -ne 'D:\work' -or $opt.Tree -ne 'Pane' -or $opt.TreeWidth -ne 600 -or $opt.PaneTreeWidth -ne 80) { throw '옵션 읽기 오류' }
++            $opt = ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 2; active = 0; panes = $legacyPanes; newTab = 'Custom'; tree = 'XX'; treeWidth = 'wide' } -Depth 6)
++            if ($opt.NewTab -ne 'Current' -or $opt.Tree -ne 'Shared' -or $opt.TreeWidth -ne 220) { throw '잘못된 옵션 복구 오류' }
++            $session.NewTab = 'Documents'; $session.Tree = 'Pane'; $session.PaneTreeWidth = 200
++            $back = ConvertFrom-NKSessionJson (ConvertTo-NKSessionJson $session)
++            if ($back.NewTab -ne 'Documents' -or $back.Tree -ne 'Pane' -or $back.PaneTreeWidth -ne 200) { throw '옵션 저장 오류' }
++            if ((Get-NKNewTabPath 0) -ne (ConvertTo-NKPath ([Environment]::GetFolderPath('MyDocuments')))) { throw '새 탭 위치 오류' }
++            $session.NewTab = 'Current'
++            if ((Get-NKNewTabPath 0) -ne $session.Panes[0].Tabs[0].Path) { throw '새 탭 현재 폴더 오류' }
++            $session.Tree = 'Shared'
++            $info = $script:NKSharedTree
++            $node = Show-NKTreePath $info 'C:\NeKan-Test\하위'
++            if ($info.Tree.SelectedNode -ne $node -or $node.Tag.Path -ne 'C:\NeKan-Test\하위') { throw '트리 경로 표시 오류' }
++            Set-NKTreeChildren $info $node @('나중', '가나')
++            if ($node.Nodes.Count -ne 2 -or $node.Nodes[0].Text -ne '가나' -or !$node.Tag.Loaded) { throw '트리 하위 폴더 오류' }
++            $parent = $node.Parent
++            Set-NKTreeChildren $info $parent @('기타')
++            if ($parent.Nodes.Count -ne 2 -or $parent.Nodes.IndexOfKey('C:\NeKan-Test\하위') -lt 0) { throw '트리 현재 경로 유지 오류' }
++            if ($node.Nodes.Count -ne 2) { throw '트리 하위 구조 유지 오류' }
++            $deep = Show-NKTreePath $info 'C:\NeKan-Test\하위\가나'
++            if ($deep.Parent -ne $node -or $info.Tree.SelectedNode -ne $deep) { throw '트리 하위 이동 오류' }
++            $unc = Show-NKTreePath $info '\\srv\share\x'
++            if ($unc.Parent.Text -ne '\\srv\share') { throw '트리 공유 경로 오류' }
++            if ((@((Get-NKLayout '3T').Panes) -join ',') -ne '0,2,3') { throw '위 1 + 아래 2 칸 번호 오류' }
++            if ((@((Get-NKLayout '3L').Panes) -join ',') -ne '0,1,3') { throw '왼쪽 1 + 오른쪽 2 칸 번호 오류' }
++            if ((@((Get-NKLayout '2ROW').Panes) -join ',') -ne '0,2') { throw '위아래 2칸 칸 번호 오류' }
++            if ((Get-NKPaneAtSamePlace '4G' '3T' 1) -ne 0 -or (Get-NKPaneAtSamePlace '4G' '3T' 3) -ne 3) { throw '같은 자리 칸 찾기 오류' }
++            if ((Get-NKPaneAtSamePlace '4G' '3L' 2) -ne 0 -or (Get-NKPaneAtSamePlace '4G' '2ROW' 3) -ne 2) { throw '같은 자리 칸 찾기 오류 2' }
++            $old = @(foreach ($i in 0..3) { @{ selected = 0; paths = @("C:\칸$i") } })
++            $moved = ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 3; active = 2; layout = '3T'; panes = $old } -Depth 6)
++            if ($moved.Panes[2].Tabs[0].Path -ne 'C:\칸1' -or $moved.Panes[3].Tabs[0].Path -ne 'C:\칸2' -or $moved.Panes[1].Tabs[0].Path -ne 'C:\칸3' -or $moved.Active -ne 3) { throw '이전 세션 칸 옮기기 오류' }
++            $kept = ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 3; active = 3; layout = '3T'; panes = $old; paneOrder = 2 } -Depth 6)
++            if ($kept.Panes[1].Tabs[0].Path -ne 'C:\칸1' -or $kept.Active -ne 3) { throw '새 세션 칸 유지 오류' }
++            $hidden = ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 3; active = 1; layout = '3T'; panes = $old; paneOrder = 2 } -Depth 6)
++            if ($hidden.Active -ne 0) { throw '숨은 활성 칸 보정 오류' }
++            $script:NKQuickAccess = @([pscustomobject]@{ Name = '팀 공유'; Path = '\\srv\team' }, [pscustomobject]@{ Name = '문서함'; Path = 'C:\Work' })
++            Update-NKTreeQuick $info
++            $qi = $info.Tree.Nodes.IndexOfKey('<quick>')
++            if ($qi -lt 0 -or $info.Tree.Nodes[$qi].Nodes.Count -ne 2) { throw 'Windows 바로 가기 트리 오류' }
++            $di = -1
++            for ($j = 0; $j -lt $info.Tree.Nodes.Count; $j++) { if ($info.Tree.Nodes[$j].ImageKey -eq 'k<drive>') { $di = $j; break } }
++            if ($di -ge 0 -and $qi -gt $di) { throw 'Windows 바로 가기 위치 오류' }
++            Update-NKTreeQuick $info
++            $count = 0; foreach ($n in $info.Tree.Nodes) { if ($n.Name -eq '<quick>') { $count++ } }
++            if ($count -ne 1) { throw 'Windows 바로 가기 중복 오류' }
++            $script:NKQuickAccess = @()
++            if ((New-NKFolderName 'C:\NeKan-Test-없는-폴더') -ne 'C:\NeKan-Test-없는-폴더\새 폴더') { throw '새 폴더 이름 오류' }
++            if ($null -ne (Rename-NKItem 'C:\NeKan-Test\a.txt' 'a.txt')) { throw '같은 이름 바꾸기 오류' }
++            if ($null -ne (Rename-NKItem 'C:\NeKan-Test\a.txt' '   ')) { throw '빈 이름 바꾸기 오류' }
++            foreach ($tb in $script:NKViews[0].PaneTools) { if (!$tb.Tag) { throw '칸 버튼 오류' } }
++            if ($script:NKViews[0].PaneTools.Count -ne 5) { throw '칸 버튼 수 오류' }
+             $session.Splits = @{}
+             Set-NKSessionLayout $session '4G'
+             Set-NKLayout
+@@ -5587,6 +6531,8 @@
+                 if ($view.List.Items.Count -ne 0) { throw '항목 초기화 오류' }
+             }
+         } finally {
++            if ($script:NKSharedTree) { $script:NKSharedTree.Menu.Dispose() }
++            foreach ($v in $script:NKViews) { if ($v.TreeInfo) { $v.TreeInfo.Menu.Dispose() } }
+             foreach ($v in $script:NKViews) { if ($v.FilterTimer) { $v.FilterTimer.Dispose() } }
+             if ($script:NKTips) { $script:NKTips.Dispose() }
+             if ($script:NKForm) { $script:NKForm.Dispose() }
