@@ -1,0 +1,168 @@
+--- NeKan-v2.2.base.ps1	2026-12-18 04:12:54.685801051 +0000
++++ NeKan-v2.3.ps1	2026-12-18 04:15:14.713630091 +0000
+@@ -1,5 +1,5 @@
+ ﻿#requires -Version 5.1
+-# 네칸 v2.2 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
++# 네칸 v2.3 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
+ # -SelfTest 옵션은 설정을 저장하거나 폴더를 조회하지 않고 화면 구성을 점검합니다.
+ param([switch]$SelfTest)
+ 
+@@ -83,7 +83,7 @@
+         [pscustomobject]@{ Tabs = $tabs; Selected = 0 }
+     }
+     [pscustomobject]@{
+-        Count = 4; Layout = '4G'; Variants = @{ 1='1'; 2='2COL'; 3='3L'; 4='4G' }; Active = 0; Panes = $panes
++        Count = 4; Layout = '4G'; Variants = @{ 1='1'; 2='2COL'; 3='3L'; 4='4G' }; Active = 0; Panes = $panes; Splits = @{}
+     }
+ }
+ 
+@@ -132,7 +132,25 @@
+         }
+     }
+     $variants[$count] = $layout
+-    [pscustomobject]@{ Count = $count; Layout = $layout; Variants = $variants; Active = [int]$data.active; Panes = $panes }
++    $splits = @{}
++    $splitProp = $data.PSObject.Properties['splits']
++    if ($splitProp -and $null -ne $splitProp.Value) {
++        foreach ($p in $splitProp.Value.PSObject.Properties) {
++            $l = Get-NKLayout $p.Name
++            if (!$l) { continue }
++            $arr = @($p.Value)
++            if ($arr.Count -ne $l.Count - 1) { continue }
++            $converted = [Collections.Generic.List[double]]::new()
++            $ok = $true
++            foreach ($x in $arr) {
++                try { $d = [double]$x } catch { $ok = $false; break }
++                if ($d -lt 0.05 -or $d -gt 0.95) { $ok = $false; break }
++                $converted.Add($d)
++            }
++            if ($ok) { $splits[$l.Id] = [double[]]$converted.ToArray() }
++        }
++    }
++    [pscustomobject]@{ Count = $count; Layout = $layout; Variants = $variants; Active = [int]$data.active; Panes = $panes; Splits = $splits }
+ }
+ 
+ function Set-NKSessionLayout($Session,[string]$Id) {
+@@ -181,9 +199,11 @@
+     }
+     $variants = @{}
+     foreach ($n in 1..4) { $variants["$n"] = [string]$Session.Variants[$n] }
++    $splits = @{}
++    foreach ($key in $Session.Splits.Keys) { $splits["$key"] = @($Session.Splits[$key]) }
+     ConvertTo-Json -InputObject @{
+         count = $Session.Count; active = $Session.Active; panes = @($panes)
+-        layout = $Session.Layout; variants = $variants
++        layout = $Session.Layout; variants = $variants; splits = $splits
+     } -Depth 6 -ErrorAction Stop
+ }
+ 
+@@ -1327,7 +1347,7 @@
+     Initialize-NKShellInfo
+     $script:NKForm = [Windows.Forms.Form]::new()
+     $f = $script:NKForm
+-    $f.Text = '네칸 NeKan 2.2'
++    $f.Text = '네칸 NeKan 2.3'
+     $f.Font = [Drawing.Font]::new('맑은 고딕',9)
+     $f.StartPosition = 'CenterScreen'
+     $f.MinimumSize = [Drawing.Size]::new(760,540)
+@@ -1407,12 +1427,50 @@
+     $s.SplitterWidth = 6
+     $s.BackColor = $script:NKIdle
+     $Parent.Controls.Add($s)
+-    $script:NKLayoutSplits.Add([pscustomobject]@{ Split=$s; Ratio=(Get-NKRatio $Node) })
++    $k = $script:NKLayoutSplits.Count
++    $ratio = Get-NKRatio $Node
++    $saved = $null
++    if ($script:NKSession.Splits.ContainsKey($script:NKLayoutBuildId)) { $saved = $script:NKSession.Splits[$script:NKLayoutBuildId] }
++    if ($null -ne $saved -and $k -lt $saved.Count) { $ratio = [double]$saved[$k] }
++    $s.Tag = $k
++    $script:NKLayoutSplits.Add([pscustomobject]@{ Split=$s; Ratio=$ratio })
++    $s.add_SplitterMoving({ $script:NKSplitDrag = $this })
++    $s.add_SplitterMoved({
++        if ([object]::ReferenceEquals($script:NKSplitDrag, $this)) {
++            $script:NKSplitDrag = $null
++            try { Save-NKSplitRatio $this } catch { Set-NKNotice $_.Exception.Message }
++        }
++    })
+     Add-NKLayoutNode $Node.A $s.Panel1
+     Add-NKLayoutNode $Node.B $s.Panel2
+ }
+ 
++function Save-NKSplitRatio($Split) {
++    $vertical = $Split.Orientation -eq 'Vertical'
++    $total = $(if ($vertical) { $Split.Width } else { $Split.Height }) - $Split.SplitterWidth
++    if ($total -le 0 -or $script:NKForm.WindowState -eq 'Minimized') { return }
++    $r = [Math]::Round($Split.SplitterDistance / $total, 4)
++    $r = [Math]::Max(0.05, [Math]::Min(0.95, $r))
++    $id = $script:NKSession.Layout
++    $k = [int]$Split.Tag
++    if (!$script:NKSession.Splits.ContainsKey($id)) {
++        $script:NKSession.Splits[$id] = [double[]]@($script:NKLayoutSplits | ForEach-Object { [Math]::Round([double]$_.Ratio, 4) })
++    }
++    $script:NKSession.Splits[$id][$k] = $r
++    $script:NKLayoutSplits[$k].Ratio = $r
++    Set-NKDirty
++}
++
++function Reset-NKSplitRatios {
++    [void]$script:NKSession.Splits.Remove($script:NKSession.Layout)
++    Set-NKLayout
++    Set-NKDirty
++    [void]$script:NKViews[$script:NKSession.Active].List.Focus()
++}
++
+ function Set-NKSplitSizes {
++    # 끌기가 취소돼 남은 표시가 있으면 지워, 프로그램이 옮긴 경계선을 저장하지 않게 한다.
++    $script:NKSplitDrag = $null
+     foreach ($e in $script:NKLayoutSplits) {
+         $s = $e.Split
+         $vertical = $s.Orientation -eq 'Vertical'
+@@ -1453,6 +1511,7 @@
+         foreach ($e in $script:NKLayoutSplits) { $e.Split.Dispose() }
+         $script:NKLayoutSplits.Clear()
+         $layoutHost.Controls.Clear()
++        $script:NKLayoutBuildId = $layout.Id
+         Add-NKLayoutNode $layout.Tree $layoutHost
+     } finally { $layoutHost.ResumeLayout($true) }
+     # 창 크기를 먼저 반영해야 분할 비율이 실제 칸 크기로 계산된다.
+@@ -1692,6 +1751,7 @@
+ 즐겨찾기에서 현재 폴더를 추가하거나 삭제할 수 있습니다.
+ 패널 수를 줄여도 숨겨진 패널의 탭은 유지됩니다.
+ 상단 1~4 버튼은 칸 수를 바꾸고, 오른쪽 클릭이나 ▾ 버튼으로 위 1 + 아래 2 같은 배치를 고를 수 있습니다.
++경계선을 끌어 바꾼 칸 크기는 배치별로 저장되며, ▾ 메뉴의 '현재 배치 칸 크기 균등하게'로 되돌릴 수 있습니다.
+ 
+ Ctrl+T / Ctrl+W    새 탭 / 탭 닫기
+ Ctrl+Tab / Ctrl+Shift+Tab    다음 탭 / 이전 탭
+@@ -4774,6 +4834,11 @@
+             $item.add_Click({ try { Switch-NKLayout $this.Tag } catch { Set-NKNotice $_.Exception.Message } })
+             [void]$menu.Items.Add($item)
+         }
++        [void]$menu.Items.Add([Windows.Forms.ToolStripSeparator]::new())
++        $reset = [Windows.Forms.ToolStripMenuItem]::new('현재 배치 칸 크기 균등하게')
++        $reset.Enabled = $script:NKSession.Splits.ContainsKey($script:NKSession.Layout)
++        $reset.add_Click({ try { Reset-NKSplitRatios } catch { Set-NKNotice $_.Exception.Message } })
++        [void]$menu.Items.Add($reset)
+         $menu.Add_Closed({ param($sender,$eventArgs) $script:NKForm.BeginInvoke([Delegate]::CreateDelegate([Action],$sender,'Dispose')) | Out-Null })
+         $menu.Show($Anchor, [Drawing.Point]::new(0, $Anchor.Height))
+     } catch { $menu.Dispose(); Set-NKNotice $_.Exception.Message }
+@@ -5220,6 +5285,20 @@
+             if ($bad.Layout -ne '2COL') { throw '잘못된 배치 복구 오류' }
+             $mismatch = ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 3; active = 0; layout = '4G'; panes = $legacyPanes } -Depth 6)
+             if ($mismatch.Layout -ne '3L') { throw '칸 수 불일치 복구 오류' }
++            $session.Splits['3T'] = [double[]]@(0.3, 0.6)
++            Set-NKSessionLayout $session '3T'; Set-NKLayout
++            if ([Math]::Abs($script:NKLayoutSplits[0].Ratio - 0.3) -gt 0.0001 -or [Math]::Abs($script:NKLayoutSplits[1].Ratio - 0.6) -gt 0.0001) { throw '칸 크기 복원 오류' }
++            $session.Splits['4G'] = [double[]]@(0.5, 0.5, 0.5)
++            $back = ConvertFrom-NKSessionJson (ConvertTo-NKSessionJson $session)
++            if ([Math]::Abs($back.Splits['3T'][1] - 0.6) -gt 0.0001 -or $back.Splits['4G'].Count -ne 3) { throw '칸 크기 저장 오류' }
++            $badSplits = ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 3; active = 0; panes = $legacyPanes; splits = @{ '3T' = @(0.3); '4G' = @(0.99, 0.5, 0.5); 'XX' = @(0.5) } } -Depth 6)
++            if ($badSplits.Splits.Count -ne 0) { throw '잘못된 칸 크기 복구 오류' }
++            $twoSplits = ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 2; active = 0; panes = $legacyPanes; splits = @{ '2COL' = @(0.4) } } -Depth 6)
++            if ([Math]::Abs($twoSplits.Splits['2COL'][0] - 0.4) -gt 0.0001) { throw '2칸 크기 저장 오류' }
++            [void]$session.Splits.Remove('3T')
++            Set-NKSessionLayout $session '3T'; Set-NKLayout
++            if ([Math]::Abs($script:NKLayoutSplits[0].Ratio - 0.5) -gt 0.0001) { throw '칸 크기 초기화 오류' }
++            $session.Splits = @{}
+             Set-NKSessionLayout $session '4G'
+             Set-NKLayout
+             for ($k = 0; $k -lt $script:NKColumns.Count; $k++) {
