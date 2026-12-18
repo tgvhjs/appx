@@ -1,0 +1,459 @@
+--- NeKan-v2.6.ps1
++++ NeKan-v2.7.ps1
+@@ -1,5 +1,5 @@
+ #requires -Version 5.1
+-# 네칸 v2.6 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
++# 네칸 v2.7 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
+ # -SelfTest 옵션은 설정을 저장하거나 폴더를 조회하지 않고 화면 구성을 점검합니다.
+ param([switch]$SelfTest)
+ $script:NKScriptPath = $PSCommandPath
+@@ -85,7 +85,7 @@
+     }
+     [pscustomobject]@{
+         Count = 4; Layout = '4G'; Variants = @{ 1='1'; 2='2COL'; 3='3L'; 4='4G' }; Active = 0; Panes = $panes; Splits = @{}
+-        NewTab = 'Current'; NewTabPath = ''; Tree = 'Shared'; TreeWidth = 220; PaneTreeWidth = 170
++        NewTab = 'Current'; NewTabPath = ''; Tree = 'Shared'; TreeWidth = 220; PaneTreeWidth = 170; HelpSeen = $false
+         ColumnHidden = [string[]]@(); ColumnWidths = @{}
+     }
+ }
+@@ -190,6 +190,7 @@
+     if ($prop -and $prop.Value -is [string] -and $prop.Value -in 'Off','Shared','Pane') { $tree = $prop.Value }
+     $treeWidth = Get-NKSessionInt $data 'treeWidth' 220 120 600
+     $paneTreeWidth = Get-NKSessionInt $data 'paneTreeWidth' 170 80 400
++    $helpSeen = $false; $p = $data.PSObject.Properties['helpSeen']; if ($p -and $p.Value -is [bool]) { $helpSeen = $p.Value }
+     $columnKeys = @($script:NKColumns | ForEach-Object { $_.Key })
+     $hidden = [Collections.Generic.List[string]]::new()
+     $colWidths = @{}
+@@ -211,7 +212,7 @@
+         }
+     }
+     [pscustomobject]@{ Count = $count; Layout = $layout; Variants = $variants; Active = $active; Panes = $panes; Splits = $splits
+-        NewTab=$newTab; NewTabPath=$newTabPath; Tree=$tree; TreeWidth=$treeWidth; PaneTreeWidth=$paneTreeWidth
++        NewTab=$newTab; NewTabPath=$newTabPath; Tree=$tree; TreeWidth=$treeWidth; PaneTreeWidth=$paneTreeWidth; HelpSeen=$helpSeen
+         ColumnHidden = [string[]]$hidden.ToArray(); ColumnWidths = $colWidths }
+ }
+ 
+@@ -269,6 +270,7 @@
+         count = $Session.Count; active = $Session.Active; panes = @($panes)
+         layout = $Session.Layout; variants = $variants; splits = $splits
+         newTab = [string]$Session.NewTab; newTabPath = [string]$Session.NewTabPath; tree = [string]$Session.Tree; treeWidth = [int]$Session.TreeWidth; paneTreeWidth = [int]$Session.PaneTreeWidth
++        helpSeen = [bool]$Session.HelpSeen
+         columns = @{ hidden = @($Session.ColumnHidden); widths = $colWidths }
+         paneOrder = 2
+     } -Depth 6 -ErrorAction Stop
+@@ -1627,7 +1629,7 @@
+     Initialize-NKShellInfo
+     $script:NKForm = [Windows.Forms.Form]::new()
+     $f = $script:NKForm
+-    $f.Text = '네칸 NeKan 2.6'
++    $f.Text = '네칸 NeKan 2.7'
+     $f.Font = [Drawing.Font]::new('맑은 고딕',9)
+     $f.StartPosition = 'CenterScreen'
+     $f.MinimumSize = [Drawing.Size]::new(760,540)
+@@ -1680,6 +1682,7 @@
+         $b.Tag = $key
+         $b.AutoSize = $true
+         $script:NKTools.Controls.Add($b)
++        if ($key -eq 'Help') { $script:NKTips.SetToolTip($b,'F1  빠른 도움말 (자세한 설명서는 도움말 창 아래 버튼)') }
+     }
+     $script:NKNotice = New-NKControl Label Bottom 940 26
+     $script:NKNotice.TextAlign = 'MiddleLeft'
+@@ -2434,6 +2437,274 @@
+     elseif ($mode -eq 'Pane') { foreach ($i in (Get-NKVisiblePanes)) { Sync-NKTreesForPane $i } }
+ }
+ 
++# Help.ps1
++$script:NKHelpForm = $null
++$script:NKQuickHelp = @'
++# 네칸은 이런 프로그램입니다
++한 창에 폴더를 최대 4칸까지 나란히 띄워 놓고 살펴보고, 복사하고, 옮기는 파일 탐색기입니다.
++칸마다 탭을 여러 개 열 수 있고, 닫을 때의 칸 · 탭 · 크기는 다음에 실행하면 그대로 돌아옵니다.
++
++# 처음 1분
++1. 위쪽 1 · 2 · 3 · 4 버튼으로 칸 수를 고릅니다. ▾ 버튼(또는 숫자 버튼 오른쪽 클릭)에는 '위 1 + 아래 2' 같은 배치가 더 있습니다.
++2. 쓰고 싶은 칸을 한 번 클릭해 고릅니다. 고른 칸은 테두리와 칸 번호 색이 바뀝니다.
++3. 칸 위쪽 주소창에 폴더 경로를 넣고 Enter를 누르거나, 맨 왼쪽 폴더 트리에서 폴더를 클릭합니다.
++4. 파일을 다른 칸으로 끌어다 놓으면 복사, Shift를 누른 채 놓으면 이동합니다.
++
++# 자주 쓰는 동작
++- 새 탭 : 탭 줄의 빈 곳을 클릭하거나 Ctrl+T
++- 탭 닫기 : 탭을 마우스 가운데 버튼으로 클릭하거나 Ctrl+W
++- 폴더를 새 탭으로 열기 : 폴더를 가운데 버튼으로 클릭하거나 Ctrl+Enter
++- 이름 바꾸기 : F2를 누르면 목록에서 바로 고칩니다. Enter 확정, Esc 취소
++- 칸마다 있는 작은 버튼 : 새 폴더 · 붙여넣기 · 이름 바꾸기 · 삭제 · 더 보기
++- 목록 거르기 : F3을 누르고 글자를 입력합니다. 띄어 쓴 단어는 모두 들어간 이름만 남깁니다
++- 정렬 : 이름 · 형식 · 크기 같은 열 머리글을 클릭합니다. 한 번 더 누르면 반대 순서
++- 보일 열 고르기 : 열 머리글을 오른쪽 클릭합니다
++- 즐겨찾기 버튼 : 현재 폴더 추가 · 삭제, Windows 바로 가기(빠른 액세스), 드라이브
++- 삭제 : 지운 파일은 휴지통으로 갑니다
++
++# 찾기
++- 하위 검색 (Ctrl+Shift+F) : 위쪽 검색칸에 입력한 말을 현재 폴더와 그 아래 폴더에서 찾습니다
++- 색인 (Ctrl+F) : FindAll이 만들어 둔 색인에서 빠르게 찾습니다
++- FindAll 창 (F4) : 조건을 자세히 정해 찾는 별도 검색 창을 엽니다
++- 윈도우 검색 (Ctrl+Shift+E) : Windows 탐색기 검색으로 넘깁니다
++- 돌아가기 : 검색 결과에서 Esc를 누르면 원래 폴더 목록으로 돌아옵니다
++
++# 단축키
++Alt+1 ~ 4  /  F6|칸 고르기  /  다음 칸으로
++Ctrl+L  /  Alt+D|주소창으로 가기
++Alt+←  /  →  /  ↑|뒤로  /  앞으로  /  상위 폴더
++F5|새로 고침
++Ctrl+T  /  Ctrl+W|새 탭  /  탭 닫기
++Ctrl+Shift+T|이 칸에서 방금 닫은 탭 다시 열기
++Ctrl+Tab  /  Ctrl+Shift+Tab|다음 탭  /  이전 탭
++Enter  /  Ctrl+Enter|열기  /  새 탭에서 열기
++Ctrl+A  /  C  /  X  /  V|전체 선택  /  복사  /  잘라내기  /  붙여넣기
++Ctrl+Shift+N|새 폴더
++F2  /  Delete|이름 바꾸기  /  삭제(휴지통)
++Ctrl+Shift+C|경로 복사
++Alt+Enter|속성
++Backspace|상위 폴더
++F1|이 도움말
++
++# 더 알고 싶을 때
++아래 '자세한 도움말 열기' 버튼을 누르면 기능별 설명서가 브라우저로 열립니다.
++칸 배치, 폴더 트리, 열과 정렬, 검색, 설정 초기화, 문제 해결을 차례로 설명합니다.
++'@
++
++function Get-NKHelpPath {
++    try {
++        if (!$script:NKScriptPath) { return $null }
++        $dir = [IO.Path]::GetDirectoryName($script:NKScriptPath)
++        foreach ($name in 'help','도움말') {
++            $p = [IO.Path]::Combine($dir, $name, 'index.html')
++            if ([IO.File]::Exists($p)) { return $p }
++        }
++    } catch { }
++    return $null
++}
++
++function Open-NKHelpDetail {
++    $owner = $script:NKForm
++    if ($script:NKHelpForm -and !$script:NKHelpForm.IsDisposed) { $owner = $script:NKHelpForm }
++    $path = Get-NKHelpPath
++    if ($path) {
++        try { [void][Diagnostics.Process]::Start($path) }
++        catch {
++            [void][Windows.Forms.MessageBox]::Show($owner, "도움말 문서를 열지 못했습니다.`n$path`n`n$($_.Exception.Message)", '네칸 · 자세한 도움말', 'OK', 'Warning')
++        }
++        return
++    }
++    $dir = ''
++    try { if ($script:NKScriptPath) { $dir = [IO.Path]::GetDirectoryName($script:NKScriptPath) } } catch { }
++    if (!$dir) { $dir = '(스크립트 위치를 알 수 없음)' }
++    $text = "자세한 도움말 폴더(help)를 찾지 못했습니다.`n`nNeKan.ps1과 같은 폴더에 help 폴더가 있어야 합니다.`n찾아본 위치: $dir\help\index.html`n`n받은 zip 파일을 통째로 압축 해제한 뒤 그 폴더에서 실행해 주세요.`n그때까지는 빠른 도움말만으로도 모든 기본 기능을 쓸 수 있습니다."
++    [void][Windows.Forms.MessageBox]::Show($owner, $text, '네칸 · 자세한 도움말', 'OK', 'Information')
++}
++
++function Add-NKHelpText {
++    param($Box, [string]$Text, $Fonts)
++    $append = {
++        param($s, $font, $color)
++        $Box.Select($Box.TextLength, 0)
++        $Box.SelectionFont = $font
++        $Box.SelectionColor = $color
++        $Box.SelectedText = $s
++    }
++    $black = [Drawing.Color]::Black
++    $Box.Clear()
++    foreach ($raw in ($Text -split "\r?\n")) {
++        $line = $raw.TrimEnd()
++        $Box.Select($Box.TextLength, 0)
++        $Box.SelectionBullet = $false
++        $Box.SelectionIndent = 0
++        $Box.SelectionHangingIndent = 0
++        if ($line -match '^# (.+)$') {
++            $head = $Matches[1]
++            if ($Box.TextLength -gt 0) { & $append "`n" $Fonts.Body $black }
++            & $append ($head + "`n") $Fonts.Head $script:NKNavy
++        } elseif ($line -match '^- (.+)$') {
++            $item = $Matches[1]
++            $Box.SelectionBullet = $true
++            $Box.BulletIndent = 14
++            $cut = $item.IndexOf(' : ')
++            if ($cut -ge 0) {
++                & $append $item.Substring(0, $cut) $Fonts.Bold $black
++                & $append ('  ' + $item.Substring($cut + 3) + "`n") $Fonts.Body $black
++            } else {
++                & $append ($item + "`n") $Fonts.Body $black
++            }
++        } elseif ($line -match '^\d+\. ') {
++            $Box.SelectionIndent = 0
++            $Box.SelectionHangingIndent = 18
++            & $append ($line + "`n") $Fonts.Body $black
++        } elseif ($line.Contains('|')) {
++            $cut = $line.IndexOf('|')
++            $k = $line.Substring(0, $cut)
++            $d = $line.Substring($cut + 1)
++            $Box.SelectionTabs = [int[]]@(200)
++            $Box.SelectionIndent = 8
++            & $append $k $Fonts.Bold $script:NKNavy
++            & $append ("`t" + $d + "`n") $Fonts.Body $black
++        } elseif (!$line) {
++            & $append "`n" $Fonts.Body $black
++        } else {
++            & $append ($line + "`n") $Fonts.Body $black
++        }
++    }
++    $Box.Select(0, 0)
++    $Box.ScrollToCaret()
++}
++
++function New-NKHelpForm {
++    $fonts = @{
++        Body  = [Drawing.Font]::new('맑은 고딕', 10)
++        Bold  = [Drawing.Font]::new('맑은 고딕', 10, [Drawing.FontStyle]::Bold)
++        Head  = [Drawing.Font]::new('맑은 고딕', 11.5, [Drawing.FontStyle]::Bold)
++        Title = [Drawing.Font]::new('맑은 고딕', 13, [Drawing.FontStyle]::Bold)
++        Ui    = [Drawing.Font]::new('맑은 고딕', 9)
++    }
++    $form = [Windows.Forms.Form]::new()
++    $form.Text = '네칸 빠른 도움말'
++    $form.Font = $fonts.Ui
++    $form.Size = [Drawing.Size]::new(680, 700)
++    $form.MinimumSize = [Drawing.Size]::new(480, 400)
++    $form.ShowInTaskbar = $false
++    $form.KeyPreview = $true
++    $form.Tag = $fonts
++    if ($script:NKForm -and $script:NKForm.Icon) { $form.Icon = $script:NKForm.Icon }
++
++    $form.StartPosition = 'Manual'
++    if ($script:NKForm -and !$script:NKForm.IsDisposed -and $script:NKForm.Visible) { $anchor = $script:NKForm.Bounds }
++    else { $anchor = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea }
++    $area = [Windows.Forms.Screen]::FromRectangle($anchor).WorkingArea
++    $w = $form.Width
++    $h = $form.Height
++    if ($h -gt $area.Height - 40) { $h = $area.Height - 40 }
++    if ($w -gt $area.Width) { $w = $area.Width }
++    $x = $anchor.X + [int](($anchor.Width - $w) / 2)
++    $y = $anchor.Y + [int](($anchor.Height - $h) / 2)
++    if ($x + $w -gt $area.Right) { $x = $area.Right - $w }
++    if ($y + $h -gt $area.Bottom) { $y = $area.Bottom - $h }
++    if ($x -lt $area.Left) { $x = $area.Left }
++    if ($y -lt $area.Top) { $y = $area.Top }
++    $form.Bounds = [Drawing.Rectangle]::new($x, $y, $w, $h)
++
++    $header = [Windows.Forms.Label]::new()
++    $header.Dock = 'Top'
++    $header.Height = 56
++    $header.BackColor = $script:NKNavy
++    $header.ForeColor = [Drawing.Color]::White
++    $header.Font = $fonts.Title
++    $header.TextAlign = 'MiddleLeft'
++    $header.Padding = [Windows.Forms.Padding]::new(16, 0, 0, 0)
++    $header.Text = '네칸 빠른 도움말'
++
++    $sub = [Windows.Forms.Label]::new()
++    $sub.Dock = 'Top'
++    $sub.Height = 30
++    $sub.BackColor = $script:NKLight
++    $sub.ForeColor = $script:NKNavy
++    $sub.TextAlign = 'MiddleLeft'
++    $sub.Padding = [Windows.Forms.Padding]::new(16, 0, 0, 0)
++    $sub.Text = '읽고 바로 쓰는 요약입니다. 언제든 F1을 누르면 다시 열립니다.'
++
++    $bodyHost = [Windows.Forms.Panel]::new()
++    $bodyHost.Dock = 'Fill'
++    $bodyHost.BackColor = [Drawing.Color]::White
++    $bodyHost.Padding = [Windows.Forms.Padding]::new(18, 12, 8, 6)
++    $box = [Windows.Forms.RichTextBox]::new()
++    $box.Name = 'HelpBox'
++    $box.Dock = 'Fill'
++    $box.ReadOnly = $true
++    $box.BorderStyle = 'None'
++    $box.BackColor = [Drawing.Color]::White
++    $box.DetectUrls = $false
++    $box.ScrollBars = 'Vertical'
++    $box.WordWrap = $true
++    $box.TabStop = $false
++    $bodyHost.Controls.Add($box)
++
++    $bottom = [Windows.Forms.Panel]::new()
++    $bottom.Dock = 'Bottom'
++    $bottom.Height = 50
++    $bottom.BackColor = $script:NKLight
++    $bottom.Padding = [Windows.Forms.Padding]::new(12, 9, 12, 9)
++    $close = [Windows.Forms.Button]::new()
++    $close.Dock = 'Right'
++    $close.Width = 90
++    $close.Text = '닫기'
++    $close.add_Click({ $this.FindForm().Close() })
++    $spacer = [Windows.Forms.Panel]::new()
++    $spacer.Dock = 'Right'
++    $spacer.Width = 8
++    $detail = [Windows.Forms.Button]::new()
++    $detail.Dock = 'Right'
++    $detail.Width = 190
++    $detail.Text = '자세한 도움말 열기 (F1)'
++    $detail.add_Click({ try { Open-NKHelpDetail } catch { } })
++    $where = [Windows.Forms.Label]::new()
++    $where.Dock = 'Fill'
++    $where.TextAlign = 'MiddleLeft'
++    $where.ForeColor = $script:NKNavy
++    if (Get-NKHelpPath) { $where.Text = '자세한 도움말: 기능별 설명서가 브라우저로 열립니다.' }
++    else { $where.Text = '자세한 도움말 폴더(help)가 없습니다. 빠른 도움말만 쓸 수 있습니다.' }
++    $bottom.Controls.Add($where)
++    $bottom.Controls.Add($detail)
++    $bottom.Controls.Add($spacer)
++    $bottom.Controls.Add($close)
++
++    $form.Controls.Add($bodyHost)
++    $form.Controls.Add($bottom)
++    $form.Controls.Add($sub)
++    $form.Controls.Add($header)
++    $form.CancelButton = $close
++
++    $form.add_KeyDown({
++        param($s, $e)
++        if ($e.KeyCode -eq 'F1') {
++            $e.Handled = $true
++            $e.SuppressKeyPress = $true
++            try { Open-NKHelpDetail } catch { }
++        }
++    })
++    $form.add_FormClosed({
++        try { foreach ($fo in $this.Tag.Values) { $fo.Dispose() } } catch { }
++        if ([object]::ReferenceEquals($script:NKHelpForm, $this)) { $script:NKHelpForm = $null }
++    })
++    Add-NKHelpText $box $script:NKQuickHelp $fonts
++    return $form
++}
++
++function Show-NKQuickHelp {
++    if ($script:NKHelpForm -and !$script:NKHelpForm.IsDisposed) {
++        if ($script:NKHelpForm.WindowState -eq 'Minimized') { $script:NKHelpForm.WindowState = 'Normal' }
++        $script:NKHelpForm.Activate()
++        return
++    }
++    $script:NKHelpForm = New-NKHelpForm
++    $script:NKHelpForm.Show($script:NKForm)
++}
++
+ # Taskbar.ps1
+ # 작업 표시줄에서 PowerShell 묶음과 분리해 전용 아이콘으로 보이게 한다.
+ # 창 아이콘은 Add-Type 없이도 적용되고, 묶음 분리·고정 시 다시 실행·콘솔 숨김은 Add-Type이 허용될 때만 동작한다.
+@@ -2836,45 +3107,7 @@
+ function Invoke-NKExtra {
+     param($Action,$Index,$Paths)
+     if ($Action -eq 'MultiOpen') { Show-NKMultiOpen $Index; return }
+-    if ($Action -eq 'Help') {
+-        [void][Windows.Forms.MessageBox]::Show($script:NKForm,@'
+-주소창에 폴더 전체 경로를 입력하고 Enter를 누르세요.
+-여러 폴더 열기에서 한 줄에 한 경로를 입력하면 각각 새 탭으로 열립니다.
+-
+-즐겨찾기에서 현재 폴더를 추가하거나 삭제할 수 있습니다.
+-패널 수를 줄여도 숨겨진 패널의 탭은 유지됩니다.
+-상단 1~4 버튼은 칸 수를 바꾸고, 오른쪽 클릭이나 ▾ 버튼으로 위 1 + 아래 2 같은 배치를 고를 수 있습니다.
+-경계선을 끌어 바꾼 칸 크기는 배치별로 저장되며, ▾ 메뉴의 '현재 배치 칸 크기 균등하게'로 되돌릴 수 있습니다.
+-
+-Ctrl+T / Ctrl+W    새 탭 / 탭 닫기
+-Ctrl+Tab / Ctrl+Shift+Tab    다음 탭 / 이전 탭
+-Ctrl+L    주소창
+-Alt+1~4 / F6    패널 선택 / 다음 패널
+-F3    현재 패널의 목록 필터
+-Ctrl+Shift+F    현재 폴더와 하위 폴더 검색
+-Ctrl+F    FindAll 색인 검색
+-F4    FindAll vF9 검색 창 열기 (Enter로 검색 시작)
+-        폴더 입력란을 비우면 트리에서 선택한 범위를 검색합니다.
+-Ctrl+Shift+E    Windows 탐색기로 현재 폴더 검색
+-Esc    취소
+-Alt+← / Alt+→ / Alt+↑    뒤로 / 앞으로 / 상위 폴더
+-F5    새로 고침
+-Enter / Ctrl+Enter    열기 / 폴더를 새 탭으로 열기
+-Ctrl+A / Ctrl+C / Ctrl+X / Ctrl+V    전체 선택 / 복사 / 잘라내기 / 붙여넣기
+-Ctrl+Shift+N / F2 / Delete    새 폴더 / 이름 변경 / 삭제
+-이름은 목록에서 바로 고칩니다. Enter 확정 · Esc 취소. 새 폴더는 만든 뒤 바로 이름을 고칠 수 있습니다.
+-
+-열 머리글(이름 · 형식 · 크기 …)을 클릭하면 정렬, 오른쪽 클릭하면 표시할 열을 고릅니다. 너비를 끌어 바꾸면 모든 칸에 저장됩니다.
+-탭 줄의 빈 곳을 클릭하면 새 탭이 열립니다. 오른쪽 클릭(또는 + 버튼 오른쪽 클릭, 보기 메뉴)으로 새 탭에 보여줄 폴더를 고릅니다.
+-폴더 트리 버튼으로 공통 트리(맨 왼쪽, 선택한 칸을 따라감)나 칸별 트리를 켜고 끕니다.
+-트리에서 폴더를 클릭하면 그 칸이 바로 이동하고, 가운데 버튼은 새 탭으로 엽니다. 오른쪽 클릭 메뉴로 새로 고칠 수 있습니다.
+-트리와 즐겨찾기 메뉴의 'Windows 바로 가기'는 Windows 탐색기 빠른 액세스(고정 · 자주 쓰는 폴더)를 그대로 보여 줍니다.
+-
+-마우스 가운데 버튼으로 탭을 닫거나 폴더를 새 탭에 열 수 있습니다.
+-파일을 끌어 놓으면 복사하고 Shift를 누른 채 놓으면 이동합니다.
+-'@,'네칸 사용법')
+-        return
+-    }
++    if ($Action -eq 'Help') { Show-NKQuickHelp; return }
+     if ($Action -in 'CopyTo','MoveTo' -and !$Paths) {
+         Set-NKNotice '먼저 파일이나 폴더를 선택하세요.'
+         return
+@@ -6124,7 +6357,8 @@
+         $target = $visible[0]
+         foreach ($p in $visible) { if ($p -gt $i) { $target = $p; break } }
+         $action = 'Pane'
+-    } elseif ($code -eq 'F5') { $action = 'Refresh' }
++    } elseif ($code -eq 'F1') { $action = 'Help' }
++    elseif ($code -eq 'F5') { $action = 'Refresh' }
+     elseif ($code -eq 'F3') { $action = 'Filter' }
+     elseif ($code -eq 'F4') { $action = 'Full' }
+     elseif ($code -eq 'Escape') { $action = 'Escape' }
+@@ -6459,6 +6693,11 @@
+                 foreach ($i in (Get-NKVisiblePanes)) {
+                     Navigate-NK $i (Get-NKCurrentTab $i).Path
+                 }
++                if (!$script:NKSession.HelpSeen) {
++                    $script:NKSession.HelpSeen = $true
++                    Set-NKDirty
++                    [void]$script:NKForm.BeginInvoke([Action]{ try { Show-NKQuickHelp } catch { Set-NKNotice $_.Exception.Message } })
++                }
+                 if ($script:NKStateWarning) { Set-NKNotice $script:NKStateWarning }
+             } catch { Set-NKNotice $_.Exception.Message }
+         })
+@@ -6475,6 +6714,7 @@
+     } finally {
+         $timer.Dispose()
+         $script:NKResultCache.Clear()
++        if ($script:NKHelpForm -and !$script:NKHelpForm.IsDisposed) { $script:NKHelpForm.Dispose() }
+         if ($script:NKForm) { $script:NKForm.Dispose() }
+         if ($created) {
+             foreach ($v in $script:NKViews) {
+@@ -6600,6 +6840,11 @@
+             $session.NewTab = 'Documents'; $session.Tree = 'Pane'; $session.PaneTreeWidth = 200
+             $back = ConvertFrom-NKSessionJson (ConvertTo-NKSessionJson $session)
+             if ($back.NewTab -ne 'Documents' -or $back.Tree -ne 'Pane' -or $back.PaneTreeWidth -ne 200) { throw '옵션 저장 오류' }
++            $hs = ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 2; active = 0; panes = $legacyPanes } -Depth 6)
++            if ($hs.HelpSeen) { throw '도움말 기본값 오류' }
++            $hs.HelpSeen = $true
++            $hb = ConvertFrom-NKSessionJson (ConvertTo-NKSessionJson $hs)
++            if (!$hb.HelpSeen) { throw '도움말 저장 오류' }
+             if ((Get-NKNewTabPath 0) -ne (ConvertTo-NKPath ([Environment]::GetFolderPath('MyDocuments')))) { throw '새 탭 위치 오류' }
+             $session.NewTab = 'Current'
+             if ((Get-NKNewTabPath 0) -ne $session.Panes[0].Tabs[0].Path) { throw '새 탭 현재 폴더 오류' }
+@@ -6690,6 +6935,16 @@
+                 Show-NKRows $i @() ''
+                 if ($view.List.Items.Count -ne 0) { throw '항목 초기화 오류' }
+             }
++            $hf = New-NKHelpForm
++            try {
++                $hbox = $hf.Controls.Find('HelpBox',$true)[0]
++                if (!$hbox -or $hbox.Text.IndexOf('단축키') -lt 0 -or $hbox.Text.IndexOf('처음 1분') -lt 0) { throw '빠른 도움말 구성 오류' }
++                if ($hbox.Text.IndexOf('|') -ge 0 -or $hbox.Text.IndexOf('# ') -ge 0) { throw '빠른 도움말 서식 오류' }
++                [void](Get-NKHelpPath)
++            } finally {
++                $hf.Dispose()
++                foreach ($fo in $hf.Tag.Values) { $fo.Dispose() }
++            }
+         } finally {
+             if ($script:NKSharedTree) { $script:NKSharedTree.Menu.Dispose() }
+             foreach ($v in $script:NKViews) { if ($v.TreeInfo) { $v.TreeInfo.Menu.Dispose() } }
+@@ -6704,7 +6959,14 @@
+         '네칸 자체 점검에 성공했습니다. (아이콘: {0} · 작업 표시줄: {1})' -f $(if ($script:NKShellInfo) { 'Windows 기본 아이콘' } else { '내장 기본 아이콘 — Add-Type 제한' }), $taskbar
+     }
+ } catch {
+-    $location = $_.InvocationInfo
+-    throw "네칸 실행 오류 ($($location.ScriptLineNumber)행 $($location.OffsetInLine)열) · $($_.Exception.Message)
+-$($_.ScriptStackTrace)"
++    $err = $_
++    $location = $err.InvocationInfo
++    $message = "네칸 실행 오류 ($($location.ScriptLineNumber)행 $($location.OffsetInLine)열) · $($err.Exception.Message)"
++    if (!$SelfTest) {
++        try {
++            [void][Windows.Forms.MessageBox]::Show("네칸을 시작하지 못했습니다.`n`n$message`n`n자세한 도움말(help 폴더)의 '문제 해결' 쪽을 참고하거나, NeKan-SelfTest.cmd를 실행해 결과를 확인해 주세요.", '네칸 실행 오류', 'OK', 'Error')
++        } catch { }
++    }
++    throw "$message
++$($err.ScriptStackTrace)"
+ }

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>화면 구성 · 네칸 도움말</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><a class="brand" href="index.html">네칸 NeKan 도움말</a><span class="ver">버전 2.7</span>
+<nav><a href="index.html">첫 쪽</a><a href="01-start.html">시작하기</a><a href="09-keys.html">단축키</a><a href="11-trouble.html">문제 해결</a></nav></header>
+<div class="wrap">
+<aside class="toc"><b>차례</b><ol><li><a href="01-start.html">설치와 실행</a></li><li class="on"><a href="02-screen.html">화면 구성</a></li><li><a href="03-layout.html">칸과 배치</a></li><li><a href="04-tabs.html">탭</a></li><li><a href="05-tree.html">폴더 트리와 즐겨찾기</a></li><li><a href="06-files.html">파일 작업</a></li><li><a href="07-list.html">목록 · 열 · 정렬 · 거르기</a></li><li><a href="08-search.html">검색과 FindAll</a></li><li><a href="09-keys.html">단축키와 마우스</a></li><li><a href="10-settings.html">설정 저장과 초기화</a></li><li><a href="11-trouble.html">문제 해결</a></li></ol><p style="margin-top:14px"><a href="index.html">← 도움말 첫 쪽</a></p></aside>
+<main>
+<h1>2. 화면 구성</h1>
+<p class="lead">네칸 창은 위에서부터 <b>위쪽 줄 · 도구 줄 · 폴더 트리와 칸들 · 알림 줄</b>로 되어 있습니다.</p>
+
+<div class="mock" aria-label="네칸 화면 구성 그림">
+ <div class="bar1"><b>네칸 NeKan</b> <span class="n">1</span>
+  <span class="chip">1</span><span class="chip">2</span><span class="chip">3</span><span class="chip">4</span><span class="chip">▾</span> <span class="n">2</span>
+  <span class="q">검색어 입력</span> <span class="n">3</span>
+  <span class="chip">하위 검색</span><span class="chip">색인</span><span class="chip">FindAll 창</span><span class="chip">윈도우 검색</span></div>
+ <div class="bar2"><span class="n">4</span><span class="chip">복사</span><span class="chip">잘라내기</span><span class="chip">붙여넣기</span><span class="chip">삭제</span><span class="chip">이름 변경</span><span class="chip">새 폴더</span><span class="chip">…</span><span class="chip">즐겨찾기</span><span class="chip">보기</span><span class="chip">폴더 트리</span><span class="chip">도움말</span></div>
+ <div class="body">
+  <div class="tree"><span class="n">5</span><b>폴더 트리</b><br>▸ 바탕 화면<br>▸ 문서<br>▾ 즐겨찾기<br>▸ Windows 바로 가기<br>▸ 로컬 디스크 (C:)</div>
+  <div class="panes">
+   <div class="pane on"><div class="ph"><span class="num">1</span><span class="tab">업무</span><span class="tab">사진</span> <span class="n">6</span> <span style="margin-left:auto">+ ×</span></div>
+     <div class="pb">← → ↑ <span class="addr">C:\업무</span> <span class="n">7</span> ↻ <span class="chip" style="border:1px solid #c5cedb">필터</span> <span class="n">8</span></div>
+     <div class="lst"><div class="hd">이름 · 형식 · 크기 · 수정 날짜 <span class="n">9</span></div>보고서.xlsx<br>회의록.docx</div>
+     <div class="st">2개 항목 <span class="n">10</span></div></div>
+   <div class="pane"><div class="ph"><span class="num">2</span><span class="tab">다운로드</span></div><div class="lst">…</div></div>
+   <div class="pane"><div class="ph"><span class="num">3</span><span class="tab">문서</span></div><div class="lst">…</div></div>
+   <div class="pane"><div class="ph"><span class="num">4</span><span class="tab">D:\</span></div><div class="lst">…</div></div>
+  </div>
+ </div>
+ <div class="notice">알림 줄 : 방금 한 일의 결과나 오류가 여기에 짧게 나옵니다. <span class="n">11</span></div>
+</div>
+<p style="font-size:13px;color:#666">그림은 이해를 돕기 위한 단순화한 모습입니다. 실제 버튼 위치와 모양은 조금 다를 수 있습니다.</p>
+
+<table>
+<tr><th>번호</th><th>부분</th><th>하는 일</th></tr>
+<tr><td>1</td><td>제목</td><td>프로그램 이름입니다.</td></tr>
+<tr><td>2</td><td>칸 수 버튼</td><td>1~4 버튼으로 칸 수를 바꿉니다. ▾ 버튼이나 숫자 버튼 오른쪽 클릭으로 다른 배치를 고릅니다. → <a href="03-layout.html">칸과 배치</a></td></tr>
+<tr><td>3</td><td>검색칸과 검색 버튼</td><td>찾을 말을 넣고 네 가지 방법 중 하나로 찾습니다. → <a href="08-search.html">검색과 FindAll</a></td></tr>
+<tr><td>4</td><td>도구 줄</td><td>선택한 칸에 대해 복사, 붙여넣기, 새 폴더, 즐겨찾기, 보기 설정 같은 일을 합니다.</td></tr>
+<tr><td>5</td><td>폴더 트리</td><td>폴더 구조를 나무 모양으로 보여 주고, 클릭하면 선택한 칸이 그 폴더로 이동합니다. → <a href="05-tree.html">폴더 트리와 즐겨찾기</a></td></tr>
+<tr><td>6</td><td>칸 머리 (번호 · 탭)</td><td>왼쪽 숫자가 칸 번호입니다. 선택한 칸은 번호와 테두리가 파란색이 됩니다. 탭을 눌러 폴더를 바꾸고 + 로 새 탭, × 로 탭을 닫습니다. → <a href="04-tabs.html">탭</a></td></tr>
+<tr><td>7</td><td>주소창</td><td>지금 폴더의 전체 경로입니다. 경로를 직접 넣고 <kbd>Enter</kbd>를 누르면 이동합니다. ← → ↑ 는 뒤로 · 앞으로 · 상위 폴더입니다.</td></tr>
+<tr><td>8</td><td>필터와 칸 버튼</td><td>↻ 는 새로 고침, 필터 칸은 목록 거르기입니다. 그 오른쪽 작은 버튼은 새 폴더 · 붙여넣기 · 이름 바꾸기 · 삭제 · 더 보기입니다.</td></tr>
+<tr><td>9</td><td>목록과 열 머리글</td><td>파일과 폴더 목록입니다. 머리글을 클릭하면 정렬, 오른쪽 클릭하면 보일 열을 고릅니다. → <a href="07-list.html">목록 · 열 · 정렬</a></td></tr>
+<tr><td>10</td><td>칸 상태 줄</td><td>항목 수, 불러오는 중 같은 그 칸의 상태를 보여 줍니다.</td></tr>
+<tr><td>11</td><td>알림 줄</td><td>복사 완료, 오류 같은 짧은 알림이 나옵니다. 무언가 안 될 때 먼저 여기를 보세요.</td></tr>
+</table>
+
+<h2>'선택한 칸'이란</h2>
+<p>도구 줄 버튼, 단축키, 폴더 트리 클릭은 모두 <b>선택한 칸</b>(번호와 테두리가 파란 칸)에 적용됩니다. 칸 안 아무 곳이나 클릭하면 그 칸이 선택됩니다. 키보드로는 <kbd>Alt</kbd> + <kbd>1</kbd>~<kbd>4</kbd>로 고르고 <kbd>F6</kbd>으로 다음 칸으로 넘어갑니다.</p>
+<footer class="pager"><a href="01-start.html">← 설치와 실행</a><a href="03-layout.html">칸과 배치 →</a></footer>
+</main>
+</div>
+</body>
+</html>

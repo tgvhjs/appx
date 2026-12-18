@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>설정 저장과 초기화 · 네칸 도움말</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><a class="brand" href="index.html">네칸 NeKan 도움말</a><span class="ver">버전 2.7</span>
+<nav><a href="index.html">첫 쪽</a><a href="01-start.html">시작하기</a><a href="09-keys.html">단축키</a><a href="11-trouble.html">문제 해결</a></nav></header>
+<div class="wrap">
+<aside class="toc"><b>차례</b><ol><li><a href="01-start.html">설치와 실행</a></li><li><a href="02-screen.html">화면 구성</a></li><li><a href="03-layout.html">칸과 배치</a></li><li><a href="04-tabs.html">탭</a></li><li><a href="05-tree.html">폴더 트리와 즐겨찾기</a></li><li><a href="06-files.html">파일 작업</a></li><li><a href="07-list.html">목록 · 열 · 정렬 · 거르기</a></li><li><a href="08-search.html">검색과 FindAll</a></li><li><a href="09-keys.html">단축키와 마우스</a></li><li class="on"><a href="10-settings.html">설정 저장과 초기화</a></li><li><a href="11-trouble.html">문제 해결</a></li></ol><p style="margin-top:14px"><a href="index.html">← 도움말 첫 쪽</a></p></aside>
+<main>
+<h1>10. 설정 저장과 초기화</h1>
+<p class="lead">네칸의 설정은 따로 저장 버튼이 없습니다. 바꾸는 즉시, 또는 창을 닫을 때 자동으로 저장됩니다.</p>
+
+<h2>저장되는 것</h2>
+<ul>
+<li>칸 수와 배치, 배치별 칸 크기</li>
+<li>칸마다 열린 탭과 선택한 탭, 선택한 칸</li>
+<li>폴더 트리 모양과 너비, 새 탭에 보여줄 폴더</li>
+<li>보일 열과 열 너비</li>
+<li>즐겨찾기</li>
+<li>빠른 도움말을 이미 보았는지 여부 (처음 한 번만 자동으로 뜨게)</li>
+</ul>
+
+<h2>저장 위치</h2>
+<p>설정은 프로그램 폴더가 아니라 <b>사용자 계정</b>에 저장됩니다. 그래서 NeKan 폴더를 옮기거나 새 버전으로 바꿔도 설정이 이어집니다.</p>
+<table>
+<tr><th>파일</th><th>내용</th></tr>
+<tr><td><code>%LOCALAPPDATA%\NeKan\session.json</code></td><td>칸 · 탭 · 배치 · 트리 · 열 설정</td></tr>
+<tr><td><code>%LOCALAPPDATA%\NeKan\favorites.json</code></td><td>즐겨찾기 목록</td></tr>
+<tr><td><code>%LOCALAPPDATA%\NeKan\NeKan.ico</code></td><td>작업 표시줄 아이콘 (지워도 다시 만들어집니다)</td></tr>
+<tr><td><code>%LOCALAPPDATA%\findall\</code></td><td>FindAll 색인 (FindAll 프로그램이 만든 것)</td></tr>
+</table>
+<p><code>%LOCALAPPDATA%</code>는 보통 <code>C:\Users\내이름\AppData\Local</code>입니다. Windows 탐색기 주소창(또는 시작 → 실행)에 <code>%LOCALAPPDATA%\NeKan</code>을 그대로 넣으면 바로 열립니다. 네칸 주소창에는 실제 경로(C:\Users\…)를 넣어야 합니다.</p>
+
+<h2>처음 상태로 돌리기</h2>
+<ol class="steps">
+<li>네칸을 닫습니다.</li>
+<li><code>%LOCALAPPDATA%\NeKan</code> 폴더를 엽니다.</li>
+<li><code>session.json</code>을 지웁니다. (즐겨찾기도 지우려면 <code>favorites.json</code>도 지웁니다.)</li>
+<li>네칸을 다시 실행하면 처음 설치한 상태로 열리고, 빠른 도움말도 다시 뜹니다.</li>
+</ol>
+<div class="box"><p>설정 파일이 손상되어 읽을 수 없을 때는 네칸이 기본 설정으로 시작하고 알림 줄에 안내를 띄웁니다. 직접 지우지 않아도 됩니다.</p></div>
+
+<h2>다른 컴퓨터로 옮기기</h2>
+<p>NeKan 폴더를 복사하고, 설정까지 옮기려면 위의 <code>session.json</code>과 <code>favorites.json</code>도 새 컴퓨터의 같은 위치에 복사합니다. 새 컴퓨터에 없는 드라이브나 폴더를 가리키던 탭은 열리지 않으니 닫거나 다른 폴더로 옮기면 됩니다.</p>
+<footer class="pager"><a href="09-keys.html">← 단축키와 마우스</a><a href="11-trouble.html">문제 해결 →</a></footer>
+</main>
+</div>
+</body>
+</html>

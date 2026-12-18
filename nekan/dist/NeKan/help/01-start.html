@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>설치와 실행 · 네칸 도움말</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><a class="brand" href="index.html">네칸 NeKan 도움말</a><span class="ver">버전 2.7</span>
+<nav><a href="index.html">첫 쪽</a><a href="01-start.html">시작하기</a><a href="09-keys.html">단축키</a><a href="11-trouble.html">문제 해결</a></nav></header>
+<div class="wrap">
+<aside class="toc"><b>차례</b><ol><li class="on"><a href="01-start.html">설치와 실행</a></li><li><a href="02-screen.html">화면 구성</a></li><li><a href="03-layout.html">칸과 배치</a></li><li><a href="04-tabs.html">탭</a></li><li><a href="05-tree.html">폴더 트리와 즐겨찾기</a></li><li><a href="06-files.html">파일 작업</a></li><li><a href="07-list.html">목록 · 열 · 정렬 · 거르기</a></li><li><a href="08-search.html">검색과 FindAll</a></li><li><a href="09-keys.html">단축키와 마우스</a></li><li><a href="10-settings.html">설정 저장과 초기화</a></li><li><a href="11-trouble.html">문제 해결</a></li></ol><p style="margin-top:14px"><a href="index.html">← 도움말 첫 쪽</a></p></aside>
+<main>
+<h1>1. 설치와 실행</h1>
+<p class="lead">설치 과정은 없습니다. 압축을 풀고 <b>NeKan-Start.cmd</b>를 두 번 클릭하면 바로 실행됩니다.</p>
+
+<h2>준비물</h2>
+<ul>
+<li>Windows 10 또는 Windows 11 (Windows에 기본으로 들어 있는 Windows PowerShell 5.1로 실행됩니다)</li>
+<li>따로 설치할 프로그램은 없습니다. 관리자 권한도 필요 없습니다.</li>
+</ul>
+
+<h2>처음 실행하기</h2>
+<ol class="steps">
+<li>받은 zip 파일을 오른쪽 클릭 → <b>속성</b>을 엽니다. 아래쪽에 <b>차단 해제</b> 칸이 있으면 체크하고 <b>확인</b>을 누릅니다.
+    <br>(인터넷이나 메신저로 받은 파일에는 Windows가 '다른 컴퓨터에서 온 파일' 표시를 붙입니다. 미리 풀어 두면 경고 창이 덜 뜹니다.)</li>
+<li>zip 파일을 오른쪽 클릭 → <b>압축 풀기</b>로 원하는 곳(예: <code>문서\NeKan</code>)에 풉니다. zip 안에서 바로 실행하지 말고 꼭 풀어서 쓰세요.</li>
+<li>풀린 폴더에서 <b>NeKan-Start.cmd</b>를 두 번 클릭합니다.</li>
+<li>처음 실행하면 <b>빠른 도움말</b> 창이 함께 뜹니다. 한 번 읽고 닫으면 다음부터는 뜨지 않습니다. 필요할 때는 <kbd>F1</kbd>이나 위쪽 <b>도움말</b> 버튼을 누르세요.</li>
+</ol>
+
+<div class="box warn">
+<p><b>'Windows의 PC 보호' 파란 창이 뜨면</b></p>
+<p><b>추가 정보</b> → <b>실행</b>을 누르면 됩니다. 네칸은 Windows에 들어 있는 PowerShell로 동작하는 스크립트라서, 서명된 설치 프로그램이 아니라는 이유로 이런 안내가 나올 수 있습니다.</p>
+</div>
+
+<h2>폴더에 들어 있는 파일</h2>
+<table>
+<tr><th>파일 · 폴더</th><th>하는 일</th></tr>
+<tr><td><b>NeKan-Start.cmd</b></td><td>네칸을 실행합니다. 평소에는 이것만 두 번 클릭하면 됩니다.</td></tr>
+<tr><td>NeKan.ps1</td><td>네칸 본체입니다. 지우거나 이름을 바꾸지 마세요.</td></tr>
+<tr><td>NeKan-SelfTest.cmd</td><td>네칸이 이 컴퓨터에서 제대로 동작하는지 점검합니다. 문제가 있을 때만 씁니다. (<a href="11-trouble.html">문제 해결</a> 참고)</td></tr>
+<tr><td>README.txt</td><td>처음 받은 사람을 위한 짧은 안내입니다.</td></tr>
+<tr><td>help 폴더</td><td>지금 보고 있는 자세한 도움말입니다. NeKan.ps1과 같은 곳에 두어야 네칸의 도움말 창에서 열 수 있습니다.</td></tr>
+</table>
+
+<h2>작업 표시줄에 고정하기</h2>
+<ol class="steps">
+<li>네칸을 실행한 상태에서 작업 표시줄의 네칸 아이콘을 오른쪽 클릭합니다.</li>
+<li><b>작업 표시줄에 고정</b>을 누릅니다. 다음부터는 이 아이콘으로 바로 실행됩니다.</li>
+</ol>
+<p>네칸은 PowerShell 아이콘이 아니라 자기 아이콘으로 작업 표시줄에 따로 묶여 표시됩니다.</p>
+
+<h2>다른 위치로 옮기거나 지우기</h2>
+<ul>
+<li>폴더째로 다른 곳에 옮겨도 됩니다. 작업 표시줄에 고정해 두었다면, 옮긴 뒤 한 번 새로 실행해서 다시 고정하세요.</li>
+<li>지울 때는 폴더를 지우면 됩니다. 설정까지 지우려면 <a href="10-settings.html">설정 저장과 초기화</a>의 저장 위치도 지우세요.</li>
+<li>네칸은 한 번에 하나만 실행됩니다. 이미 실행 중이면 '네칸이 이미 실행 중입니다' 안내가 뜹니다.</li>
+</ul>
+
+<h2>직접 명령으로 실행하기 (선택)</h2>
+<p>바로 가기를 직접 만들거나 명령 창에서 실행하려면 다음 명령을 씁니다.</p>
+<pre>powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "C:\경로\NeKan.ps1"</pre>
+<p><code>-STA</code>는 Windows 화면 구성 요소가 필요로 하는 실행 방식이라 빼면 안 됩니다.</p>
+<footer class="pager"><a href="index.html">← 첫 쪽</a><a href="02-screen.html">화면 구성 →</a></footer>
+</main>
+</div>
+</body>
+</html>
