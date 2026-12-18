@@ -1,0 +1,268 @@
+--- NeKan-v2.orig.ps1	2026-12-18 01:51:57.364074032 +0000
++++ NeKan-v2.1.ps1	2026-12-18 01:57:04.476392336 +0000
+@@ -1,5 +1,5 @@
+ ﻿#requires -Version 5.1
+-# 네칸 v2 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
++# 네칸 v2.1 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
+ # -SelfTest 옵션은 설정을 저장하거나 폴더를 조회하지 않고 화면 구성을 점검합니다.
+ param([switch]$SelfTest)
+ 
+@@ -287,6 +287,7 @@
+                     IsDir = $isDir
+                     Size = $size
+                     Modified = [datetime]::new($ticks, [DateTimeKind]::Local)
++                    Created = $null
+                     ParentPath = $parent
+                 })
+             }
+@@ -478,6 +479,7 @@
+                         IsDir      = $isDirectory
+                         Size       = $size
+                         Modified   = $entry.LastWriteTime
++                        Created    = $entry.CreationTime
+                         ParentPath = $folderPath
+                     })
+                 } catch {
+@@ -557,6 +559,7 @@
+                         IsDir      = $isDirectory
+                         Size       = $size
+                         Modified   = $entry.LastWriteTime
++                        Created    = $entry.CreationTime
+                         ParentPath = $folder.FullName
+                     })
+                 } catch {
+@@ -1012,6 +1015,15 @@
+     return $s
+ }
+ 
++$script:NKColumns = @(
++    [pscustomobject]@{ Key='Name';       Text='이름';      Width=240; Align='Left'  }
++    [pscustomobject]@{ Key='Type';       Text='형식';      Width=120; Align='Left'  }
++    [pscustomobject]@{ Key='Size';       Text='크기';      Width=80;  Align='Right' }
++    [pscustomobject]@{ Key='Modified';   Text='수정 날짜'; Width=125; Align='Left'  }
++    [pscustomobject]@{ Key='Created';    Text='만든 날짜'; Width=125; Align='Left'  }
++    [pscustomobject]@{ Key='ParentPath'; Text='상위 폴더'; Width=280; Align='Left'  }
++)
++
+ function New-NKPaneView($Index) {
+     $root = New-NKControl Panel Fill 480 320
+     $root.Padding = [Windows.Forms.Padding]::new(2)
+@@ -1048,10 +1060,7 @@
+     $list.ShowItemToolTips = $true
+     $list.SmallImageList = $script:NKIcons
+     $list.LargeImageList = $script:NKIcons
+-    [void]$list.Columns.Add('이름',245)
+-    [void]$list.Columns.Add('크기',90,'Right')
+-    [void]$list.Columns.Add('수정 날짜',145)
+-    [void]$list.Columns.Add('상위 폴더',280)
++    foreach ($c in $script:NKColumns) { [void]$list.Columns.Add($c.Text,$c.Width,[Windows.Forms.HorizontalAlignment]$c.Align) }
+     $root.Controls.AddRange(@($list,$status,$bar,$head))
+     $timer = [Windows.Forms.Timer]::new()
+     $timer.Interval = 220
+@@ -1104,6 +1113,82 @@
+     $script:NKTips.SetToolTip($script:NKQuery,"Enter  $scope 검색")
+ }
+ 
++# Icons.ps1
++# 확장자별 Windows 기본 아이콘과 형식 이름. SHGFI_USEFILEATTRIBUTES 로 파일·네트워크를 읽지 않는다.
++function Initialize-NKShellInfo {
++    if ($null -ne $script:NKShellInfo) { return }
++    $script:NKShellInfo = $false
++    try {
++        if (!('NeKan.ShellInfo' -as [type])) {
++            Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
++using System;
++using System.Runtime.InteropServices;
++namespace NeKan {
++    public static class ShellInfo {
++        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
++        struct SHFILEINFO {
++            public IntPtr hIcon;
++            public int iIcon;
++            public uint dwAttributes;
++            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szDisplayName;
++            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string szTypeName;
++        }
++        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
++        static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, ref SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
++        [DllImport("user32.dll")]
++        static extern bool DestroyIcon(IntPtr hIcon);
++        public static System.Drawing.Bitmap Get(string extension, bool folder, out string typeName) {
++            typeName = "";
++            try {
++                string path = folder ? "folder" : ("file" + (extension ?? ""));
++                uint attr = folder ? 0x10u : 0x80u;
++                uint flags = 0x100u | 0x1u | 0x400u | 0x10u;
++                SHFILEINFO info = new SHFILEINFO();
++                SHGetFileInfo(path, attr, ref info, (uint)Marshal.SizeOf(typeof(SHFILEINFO)), flags);
++                typeName = (info.szTypeName ?? "").Trim();
++                if (info.hIcon == IntPtr.Zero) return null;
++                try {
++                    using (var icon = System.Drawing.Icon.FromHandle(info.hIcon)) { return icon.ToBitmap(); }
++                } finally { DestroyIcon(info.hIcon); }
++            } catch (Exception) { typeName = ""; return null; }
++        }
++    }
++}
++'@
++        }
++        $script:NKShellInfo = $true
++    } catch { $script:NKShellInfo = $false }
++}
++
++function Get-NKKind($Name,[bool]$IsDir) {
++    if ($IsDir) { $ext = '<dir>' } else {
++        try { $ext = [IO.Path]::GetExtension($Name).ToLowerInvariant() } catch { $ext = '' }
++    }
++    if ($null -eq $ext) { $ext = '' }
++    if ($script:NKKinds.ContainsKey($ext)) { return $script:NKKinds[$ext] }
++    $fallback = if ($IsDir) { '파일 폴더' } elseif ($ext -eq '') { '파일' } else { '{0} 파일' -f $ext.TrimStart('.').ToUpperInvariant() }
++    $generic = if ($IsDir) { $script:NKGenericDir } else { $script:NKGenericFile }
++    if ($script:NKKinds.Count -ge 512) {
++        if ($IsDir) { return $script:NKGenericDir }
++        return [pscustomobject]@{ Key=$script:NKGenericFile.Key; Type=$fallback }
++    }
++    $key = $generic.Key
++    $typeText = $fallback
++    if ($script:NKShellInfo -eq $true) {
++        $type = $null
++        $arg = if ($IsDir) { $null } else { $ext }
++        $bmp = [NeKan.ShellInfo]::Get($arg, $IsDir, [ref]$type)
++        if ($null -ne $bmp) {
++            $key = 's' + $ext
++            [void]$script:NKIcons.Images.Add($key, $bmp)
++        }
++        if (![string]::IsNullOrWhiteSpace($type)) { $typeText = $type }
++    }
++    $kind = [pscustomobject]@{ Key=$key; Type=$typeText }
++    $script:NKKinds[$ext] = $kind
++    return $kind
++}
++
+ function New-NKView {
+     $script:NKTips = [Windows.Forms.ToolTip]::new()
+     $script:NKRendering = $false
+@@ -1112,6 +1197,7 @@
+     $script:NKLight = [Drawing.Color]::FromArgb(238,244,249)
+     $script:NKIdle = [Drawing.Color]::FromArgb(198,212,224)
+     $script:NKIcons = [Windows.Forms.ImageList]::new()
++    $script:NKIcons.ImageSize = [Drawing.Size]::new(16,16)
+     $script:NKIcons.ColorDepth = 'Depth32Bit'
+     foreach ($folder in @($true,$false)) {
+         $bmp = [Drawing.Bitmap]::new(16,16)
+@@ -1126,11 +1212,15 @@
+             foreach ($y in 5,8,11) { $g.DrawLine([Drawing.Pens]::SteelBlue,5,$y,11,$y) }
+         }
+         $g.Dispose()
+-        $script:NKIcons.Images.Add($bmp)
++        if ($folder) { [void]$script:NKIcons.Images.Add('k<dir>', $bmp) } else { [void]$script:NKIcons.Images.Add('k<file>', $bmp) }
+     }
++    $script:NKGenericDir = [pscustomobject]@{Key='k<dir>';Type='파일 폴더'}
++    $script:NKGenericFile = [pscustomobject]@{Key='k<file>';Type='파일'}
++    $script:NKKinds = [Collections.Generic.Dictionary[string,object]]::new()
++    Initialize-NKShellInfo
+     $script:NKForm = [Windows.Forms.Form]::new()
+     $f = $script:NKForm
+-    $f.Text = '네칸 NeKan 2.0'
++    $f.Text = '네칸 NeKan 2.1'
+     $f.Font = [Drawing.Font]::new('맑은 고딕',9)
+     $f.StartPosition = 'CenterScreen'
+     $f.MinimumSize = [Drawing.Size]::new(760,540)
+@@ -1263,14 +1353,16 @@
+     $v.Rows = $Rows
+     $v.Message = $Message
+     $terms = -split $v.Filter.Text
+-    $column = @('Name','Size','Modified','ParentPath')[$v.SortColumn]
++    if ($v.SortColumn -ge $script:NKColumns.Count) { $v.SortColumn = 0 }
++    $column = $script:NKColumns[$v.SortColumn].Key
++    $sortKey = if ($column -eq 'Type') { @{Expression={ (Get-NKKind $_.Name $_.IsDir).Type };Descending=$v.Descending} } else { @{Expression=$column;Descending=$v.Descending} }
+     $sorted = $Rows | Where-Object {
+         if ($null -eq $_) { return $false }
+         foreach ($word in $terms) {
+             if ($_.Name.IndexOf($word,[StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
+         }
+         return $true
+-    } | Sort-Object @{Expression='IsDir';Descending=$true},@{Expression=$column;Descending=$v.Descending},Name
++    } | Sort-Object @{Expression='IsDir';Descending=$true},$sortKey,Name
+     $items = [Collections.Generic.List[Windows.Forms.ListViewItem]]::new()
+     foreach ($r in $sorted) {
+         $size = ''
+@@ -1280,8 +1372,14 @@
+                 elseif ($r.Size -ge 1KB) { '{0:N1} KB' -f ($r.Size/1KB) }
+                 else { '{0:N0} B' -f $r.Size }
+         }
+-        $fields = [string[]]@($r.Name,$size,('{0:yyyy-MM-dd HH:mm}' -f $r.Modified),$r.ParentPath)
+-        $item = [Windows.Forms.ListViewItem]::new($fields,[int](!$r.IsDir))
++        # 캐시 적중은 함수 호출 없이 처리한다(폴더당 최대 20,000행).
++        $kind = $null
++        if ($r.IsDir) { $ext = '<dir>' } else { try { $ext = [IO.Path]::GetExtension($r.Name).ToLowerInvariant() } catch { $ext = '' } }
++        if (!$script:NKKinds.TryGetValue([string]$ext,[ref]$kind)) { $kind = Get-NKKind $r.Name $r.IsDir }
++        $created = if ($null -eq $r.Created) { '' } else { '{0:yyyy-MM-dd HH:mm}' -f $r.Created }
++        $fields = [string[]]@($r.Name,$kind.Type,$size,('{0:yyyy-MM-dd HH:mm}' -f $r.Modified),$created,$r.ParentPath)
++        $item = [Windows.Forms.ListViewItem]::new($fields)
++        $item.ImageKey = $kind.Key
+         $item.Tag = $r
+         $item.ToolTipText = $r.FullPath
+         $items.Add($item)
+@@ -1290,9 +1388,9 @@
+     try {
+         $v.List.Items.Clear()
+         if ($items.Count) { $v.List.Items.AddRange($items.ToArray()) }
+-        $labels = '이름','크기','수정 날짜','상위 폴더'
++        $labels = @($script:NKColumns | ForEach-Object { $_.Text })
+         $labels[$v.SortColumn] += $(if ($v.Descending) { ' ▼' } else { ' ▲' })
+-        foreach ($j in 0..3) { $v.List.Columns[$j].Text = $labels[$j] }
++        for ($j=0; $j -lt $labels.Count; $j++) { $v.List.Columns[$j].Text = $labels[$j] }
+         $v.Status.Text = "  $($items.Count)개   $Message"
+     } finally { $v.List.EndUpdate() }
+ }
+@@ -4891,6 +4989,16 @@
+             IsDir = $false
+             Size = 1024L
+             Modified = [datetime]::Now
++            Created = [datetime]::Now.AddDays(-1)
++            ParentPath = $session.Panes[0].Tabs[0].Path
++        }
++        $folderDoc = [pscustomobject]@{
++            Name = '점검 폴더'
++            FullPath = [IO.Path]::Combine($session.Panes[0].Tabs[0].Path, '점검 폴더')
++            IsDir = $true
++            Size = -1L
++            Modified = [datetime]::Now
++            Created = [datetime]::Now.AddDays(-1)
+             ParentPath = $session.Panes[0].Tabs[0].Path
+         }
+         $script:NKSession = $session
+@@ -4922,11 +5030,23 @@
+                 }
+                 if ($slots.Count -ne $n) { throw "$n 패널 배치 오류" }
+             }
++            for ($k = 0; $k -lt $script:NKColumns.Count; $k++) {
++                $script:NKViews[0].SortColumn = $k
++                Show-NKRows 0 @($doc,$folderDoc) '점검'
++                if ($script:NKViews[0].List.Items.Count -ne 2) { throw '정렬 항목 오류' }
++                if (!$script:NKViews[0].List.Items[0].Tag.IsDir) { throw '정렬 순서 오류' }
++            }
++            $script:NKViews[0].SortColumn = 0
+             foreach ($i in 0..3) {
+                 Update-NKHeader $i
+                 $view = $script:NKViews[$i]
+                 Show-NKRows $i @($doc) '점검'
+                 if ($view.List.Items.Count -ne 1) { throw '항목 표시 오류' }
++                if ($view.List.Columns.Count -ne $script:NKColumns.Count) { throw '열 구성 오류' }
++                $shown = $view.List.Items[0]
++                if (!$shown.ImageKey -or !$script:NKIcons.Images.ContainsKey($shown.ImageKey)) { throw '아이콘 표시 오류' }
++                if (!$shown.SubItems[1].Text) { throw '형식 표시 오류' }
++                if (!$shown.SubItems[4].Text) { throw '만든 날짜 표시 오류' }
+                 $view.Filter.Text = 'missing'
+                 Show-NKRows $i @($doc) '점검'
+                 if ($view.List.Items.Count) { throw '필터 적용 오류' }
+@@ -4941,7 +5061,7 @@
+             foreach ($v in $script:NKViews) { if ($v.Root -and !$v.Root.IsDisposed) { $v.Root.Dispose() } }
+             if ($script:NKIcons) { $script:NKIcons.Dispose() }
+         }
+-        '네칸 자체 점검에 성공했습니다.'
++        '네칸 자체 점검에 성공했습니다. (아이콘: {0})' -f $(if ($script:NKShellInfo) { 'Windows 기본 아이콘' } else { '내장 기본 아이콘 — Add-Type 제한' })
+     }
+ } catch {
+     $location = $_.InvocationInfo
