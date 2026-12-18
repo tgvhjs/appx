@@ -1,0 +1,155 @@
+--- NeKan-v2.9.3
++++ NeKan-v2.9.4
+@@ -1,11 +1,11 @@
+ #requires -Version 5.1
+-# 네칸 v2.9.3 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
++# 네칸 v2.9.4 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
+ # -SelfTest 옵션은 설정을 저장하거나 폴더를 조회하지 않고 화면 구성을 점검합니다.
+ #
+ # ──────────────────────────────────────────────────────────────
+ #  이 파일을 받은 분께 · 실행 방법 (설치 과정 없음)
+ # ──────────────────────────────────────────────────────────────
+-#  1. 파일 이름 끝의 .txt를 .ps1로 바꿉니다.  예) NeKan-v2.9.3.txt → NeKan-v2.9.3.ps1
++#  1. 파일 이름 끝의 .txt를 .ps1로 바꿉니다.  예) NeKan-v2.9.4.txt → NeKan-v2.9.4.ps1
+ #     확장자가 안 보이면 탐색기 위쪽 '보기' → '표시' → '파일 확장명'을 켭니다.
+ #     (Windows 10은 '보기' 탭의 '파일 확장명' 체크)
+ #  2. 받은 파일을 오른쪽 클릭 → 속성 → 아래쪽 '차단 해제'가 있으면 체크 → 확인
+@@ -1655,7 +1655,7 @@
+     Initialize-NKShellInfo
+     $script:NKForm = [Windows.Forms.Form]::new()
+     $f = $script:NKForm
+-    $f.Text = '네칸 NeKan 2.9.3'
++    $f.Text = '네칸 NeKan 2.9.4'
+     $f.Font = [Drawing.Font]::new('맑은 고딕',9)
+     $f.StartPosition = 'CenterScreen'
+     $f.MinimumSize = [Drawing.Size]::new(760,540)
+@@ -2476,7 +2476,7 @@
+ # 처음 1분
+ 1. 위쪽 1 · 2 · 3 · 4 버튼으로 칸 수를 고릅니다. ▾ 버튼(또는 숫자 버튼 오른쪽 클릭)에는 '위 1 + 아래 2' 같은 배치가 더 있습니다.
+ 2. 쓰고 싶은 칸을 한 번 클릭해 고릅니다. 고른 칸은 테두리와 칸 번호 색이 바뀝니다.
+-3. 칸 위쪽 주소창에 폴더 경로를 넣고 Enter를 누르거나, 맨 왼쪽 폴더 트리에서 폴더를 클릭합니다.
++3. 칸 위쪽 주소창을 클릭하면 경로 전체가 선택됩니다. 폴더 경로를 넣고 Enter를 누르거나, 맨 왼쪽 폴더 트리에서 폴더를 클릭합니다.
+ 4. 파일을 다른 칸으로 끌어다 놓으면 복사, Shift를 누른 채 놓으면 이동합니다.
+ 5. 아래 '바탕 화면 바로 가기' 버튼을 한 번 누르면, 다음부터는 바탕 화면 아이콘으로 바로 실행합니다.
+ 
+@@ -2489,6 +2489,8 @@
+ - 목록 거르기 : F3을 누르고 글자를 입력합니다. 띄어 쓴 단어는 모두 들어간 이름만 남깁니다
+ - 정렬 : 이름 · 형식 · 크기 같은 열 머리글을 클릭합니다. 한 번 더 누르면 반대 순서
+ - 보일 열 고르기 : 열 머리글을 오른쪽 클릭합니다
++- Windows 탐색기로 보기 : 파일이나 폴더를 오른쪽 클릭 → 탐색기에서 열기 / 탐색기에서 위치 열기
++- 바로가기 : 폴더 · 문서 바로가기만 두 번 클릭으로 엽니다. 프로그램 바로가기는 보안상 탐색기에서 여세요
+ - 즐겨찾기 버튼 : 현재 폴더 추가 · 삭제, Windows 바로 가기(빠른 액세스), 드라이브
+ - 삭제 : 지운 파일은 휴지통으로 갑니다
+ 
+@@ -3525,27 +3527,55 @@
+ 
+ # Controller.ps1
+ $script:NKAllowFolderLinks = $true
++$script:NKAddrClick = $null
+ 
+ function Open-NKFolderLink {
+     param([int]$Index, [string]$LinkPath)
+-    if (!$script:NKAllowFolderLinks) { throw '폴더 바로가기 열기가 비활성화되어 있습니다.' }
++    if (!$script:NKAllowFolderLinks) { throw '바로가기 열기가 비활성화되어 있습니다.' }
+     $shell = $link = $null
++    $args0 = $raw = ''
+     try {
+         if ($LinkPath -notmatch '\.lnk\z' -or (ConvertTo-NKPath $LinkPath) -cne $LinkPath -or
+             ![IO.File]::Exists($LinkPath)) { throw '잘못된 바로가기' }
+         $shell = New-Object -ComObject WScript.Shell -ErrorAction Stop
+         $link = $shell.CreateShortcut($LinkPath)
+-        if ($link.Arguments) { throw '실행 인수 포함' }
+-        $target = [string]$link.TargetPath
+-        if ((ConvertTo-NKPath $target) -cne $target) { throw '잘못된 대상 경로' }
++        $args0 = [string]$link.Arguments
++        $raw = [string]$link.TargetPath
+     } catch {
+-        throw '바로가기를 읽을 수 없습니다. 실행 인수 없이 전체 폴더 경로를 가리키는 바로가기만 지원합니다.'
++        throw '바로가기를 읽을 수 없습니다.'
+     } finally {
+         if ($link) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($link) }
+         if ($shell) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }
+     }
+-    # 대상은 폴더 조회에만 전달한다. 파일이면 조회가 실패하고 기존 경로가 유지된다.
+-    Navigate-NK $Index $target
++    $hint = ' 필요하면 오른쪽 클릭 → 탐색기에서 위치 열기로 Windows에서 여세요.'
++    if (!$raw.Trim()) { throw ('대상 경로가 없는 특수 바로가기(설치 프로그램·제어판 등)는 네칸에서 열지 않습니다.' + $hint) }
++    # 대상 경로는 대소문자·끝의 \ 차이를 정리해서 쓴다(드라이브 전체 경로나 \\서버\공유 경로만 허용).
++    try { $target = ConvertTo-NKPath $raw } catch { throw ('바로가기 대상 경로를 읽을 수 없습니다: ' + $raw + '.' + $hint) }
++    if ([IO.Directory]::Exists($target)) {
++        if ($args0) { throw ('실행 인수가 붙은 바로가기는 네칸에서 열지 않습니다.' + $hint) }
++        Navigate-NK $Index $target
++        return
++    }
++    if (![IO.File]::Exists($target)) { throw ('바로가기 대상이 없습니다: ' + $target) }
++    if ($args0 -or !(Test-NKDocument $target)) {
++        throw ('프로그램이나 실행 인수가 있는 바로가기는 보안상 네칸에서 실행하지 않습니다.' + $hint)
++    }
++    # 문서·이미지 바로가기는 대상 문서를 연다(일반 열기와 같은 검사).
++    Invoke-NKAction Open @($target) (Get-NKParent $target)
++}
++
++function Show-NKInExplorer {
++    param([string]$Path, [switch]$Inside)
++    $p = ConvertTo-NKPath $Path
++    $isDir = [IO.Directory]::Exists($p)
++    if (!$isDir -and ![IO.File]::Exists($p)) { throw ('항목을 찾을 수 없습니다: ' + $p) }
++    if (($Inside -and $isDir) -or !(Get-NKParent $p)) {
++        $shell = New-Object -ComObject Shell.Application
++        $shell.Explore($p)
++        return
++    }
++    # 부모 폴더를 열고 그 항목을 선택해 보여 준다.
++    [void][Diagnostics.Process]::Start('explorer.exe', ('/select,"' + $p + '"'))
+ }
+ 
+ function Get-NKCurrentTab {
+@@ -3957,6 +3987,13 @@
+         { $_ -in 'Favorites','MultiOpen','View','Tree','Help' } { Invoke-NKExtra $Action $Index $paths }
+         default {
+             if ($script:NKPending.ContainsKey($Index)) { throw '조회 완료 후 다시 시도하세요.' }
++            if ($Action -in 'ExploreItem','Reveal') {
++                if (!$paths.Count) {
++                    if ($search) { throw '항목을 선택하세요.' }
++                    Show-NKInExplorer $dir -Inside
++                } else { Show-NKInExplorer $paths[0] -Inside:($Action -eq 'ExploreItem') }
++                return
++            }
+             if ($search -and $Action -in 'Paste','NewFolder','Explorer','Delete','Cut','Rename','MoveTo') { throw '먼저 대상 폴더를 여세요.' }
+             if ($Action -in 'Open','OpenTab','Locate') {
+                 if (!$paths.Count) { return }
+@@ -3969,7 +4006,7 @@
+                 } elseif ($row.IsDir) {
+                     Navigate-NK $Index $row.FullPath
+                 } elseif ($row.FullPath -match '\.lnk\z') {
+-                    if (!$ClickedRow) { throw '폴더 바로가기는 더블클릭으로 여세요.' }
++                    if (!$ClickedRow) { throw '바로가기는 더블클릭으로 여세요.' }
+                     Open-NKFolderLink $Index $row.FullPath
+                 } else { Invoke-NKAction Open @($row.FullPath) $dir }
+                 return
+@@ -4049,7 +4086,8 @@
+ function New-NKListMenu {
+     $menu = [Windows.Forms.ContextMenuStrip]::new()
+     $entries = [ordered]@{
+-        Open='열기'; OpenTab='새 탭에서 열기'; Locate='위치 열기'; Copy='복사'; Cut='잘라내기'
++        Open='열기'; OpenTab='새 탭에서 열기'; Locate='위치 열기'
++        ExploreItem='탐색기에서 열기'; Reveal='탐색기에서 위치 열기'; Copy='복사'; Cut='잘라내기'
+         Paste='붙여넣기'; CopyTo='다른 패널로 복사'; MoveTo='다른 패널로 이동'; CopyPath='경로 복사'
+         NewFolder='새 폴더'; Rename='이름 바꾸기'; Delete='삭제'; Properties='속성'; Refresh='새로 고침'
+     }
+@@ -4092,6 +4130,15 @@
+         $script:NKFilterEdited[$this.Tag] = $script:NKEditSerial
+     })
+     $View.List.add_Leave({ $script:NKFocusSerial++ })
++    # 주소창: 들어올 때 전체 선택. 클릭으로 들어온 경우 마우스를 뗄 때 한 번 더 전체 선택한다
++    # (끌어서 일부를 고른 경우와 두 번째 클릭부터는 그대로 둔다).
++    $View.Address.add_GotFocus({ $this.SelectAll(); $script:NKAddrClick = $this })
++    $View.Address.add_MouseUp({
++        if ($script:NKAddrClick -ne $this) { return }
++        $script:NKAddrClick = $null
++        if ($this.SelectionLength -eq 0) { $this.SelectAll() }
++    })
++    $View.Address.add_Leave({ $script:NKAddrClick = $null })
+     foreach ($control in @($View.Root,$View.List,$View.Address,$View.Filter,$View.Tabs,$View.TreeInfo.Tree)) {
+         $control.add_Enter({
+             try { Set-NKActive (Get-NKControlIndex $this) } catch { Set-NKNotice $_.Exception.Message }
