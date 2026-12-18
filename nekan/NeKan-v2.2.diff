@@ -1,0 +1,449 @@
+--- NeKan-v2.1.base.ps1	2026-12-18 03:57:56.527194690 +0000
++++ NeKan-v2.2.ps1	2026-12-18 04:02:14.321061806 +0000
+@@ -1,5 +1,5 @@
+ ﻿#requires -Version 5.1
+-# 네칸 v2.1 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
++# 네칸 v2.2 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
+ # -SelfTest 옵션은 설정을 저장하거나 폴더를 조회하지 않고 화면 구성을 점검합니다.
+ param([switch]$SelfTest)
+ 
+@@ -82,7 +82,9 @@
+         [void]$tabs.Add((New-NKTab $DefaultPath))
+         [pscustomobject]@{ Tabs = $tabs; Selected = 0 }
+     }
+-    [pscustomobject]@{ Count = 4; Active = 0; Panes = $panes }
++    [pscustomobject]@{
++        Count = 4; Layout = '4G'; Variants = @{ 1='1'; 2='2COL'; 3='3L'; 4='4G' }; Active = 0; Panes = $panes
++    }
+ }
+ 
+ function Assert-NKIndex {
+@@ -110,7 +112,35 @@
+         }
+         [pscustomobject]@{ Tabs = $tabs; Selected = [int]$pane.selected }
+     }
+-    [pscustomobject]@{ Count = [int]$data.count; Active = [int]$data.active; Panes = $panes }
++    $count = [int]$data.count
++    $layout = $script:NKLayoutDefault[$count]
++    $layoutProp = $data.PSObject.Properties['layout']
++    if ($layoutProp -and $layoutProp.Value -is [string]) {
++        $entry = Get-NKLayout $layoutProp.Value
++        if ($entry -and $entry.Count -eq $count) { $layout = $entry.Id }
++    }
++    $variants = @{}
++    $variantProp = $data.PSObject.Properties['variants']
++    foreach ($n in 1..4) {
++        $variants[$n] = $script:NKLayoutDefault[$n]
++        if ($variantProp -and $variantProp.Value) {
++            $item = $variantProp.Value.PSObject.Properties["$n"]
++            if ($item -and $item.Value -is [string]) {
++                $entry = Get-NKLayout $item.Value
++                if ($entry -and $entry.Count -eq $n) { $variants[$n] = $entry.Id }
++            }
++        }
++    }
++    $variants[$count] = $layout
++    [pscustomobject]@{ Count = $count; Layout = $layout; Variants = $variants; Active = [int]$data.active; Panes = $panes }
++}
++
++function Set-NKSessionLayout($Session,[string]$Id) {
++    $l = Get-NKLayout $Id
++    if (!$l) { throw '알 수 없는 칸 배치입니다.' }
++    $Session.Layout = $l.Id
++    $Session.Count = $l.Count
++    $Session.Variants[$l.Count] = $l.Id
+ }
+ 
+ function Get-NKStateFile {
+@@ -145,15 +175,22 @@
+     }
+ }
+ 
+-function Write-NKSession {
+-    param([string]$File, $Session)
+-    $File = Get-NKStateFile $File
++function ConvertTo-NKSessionJson($Session) {
+     $panes = foreach ($pane in $Session.Panes) {
+         @{ selected = $pane.Selected; paths = @($pane.Tabs | ForEach-Object { $_.Path }) }
+     }
+-    $json = ConvertTo-Json -InputObject @{
++    $variants = @{}
++    foreach ($n in 1..4) { $variants["$n"] = [string]$Session.Variants[$n] }
++    ConvertTo-Json -InputObject @{
+         count = $Session.Count; active = $Session.Active; panes = @($panes)
++        layout = $Session.Layout; variants = $variants
+     } -Depth 6 -ErrorAction Stop
++}
++
++function Write-NKSession {
++    param([string]$File, $Session)
++    $File = Get-NKStateFile $File
++    $json = ConvertTo-NKSessionJson $Session
+     [void](ConvertFrom-NKSessionJson $json)
+     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($File))
+     $tmp = "$File.$([guid]::NewGuid()).tmp"
+@@ -1004,15 +1041,84 @@
+     return $c
+ }
+ 
+-function New-NKSplit($Orientation) {
+-    $s = New-NKControl SplitContainer Fill 640 480
+-    $s.Orientation = $Orientation
+-    $s.SplitterWidth = 6
+-    $s.SplitterDistance = if ($Orientation -eq 'Vertical') {317} else {237}
+-    $limit = if ($Orientation -eq 'Vertical') {290} else {148}
+-    $s.Panel1MinSize = $limit
+-    $s.Panel2MinSize = $limit
+-    return $s
++# Layout.ps1
++$script:NKLayouts = [ordered]@{}
++foreach ($def in @(
++    ,@('1',    1, '1칸',               0)
++    ,@('2COL', 2, '좌우 2칸',          @{O='Vertical';A=0;B=1})
++    ,@('2ROW', 2, '위아래 2칸',        @{O='Horizontal';A=0;B=1})
++    ,@('3L',   3, '왼쪽 1 + 오른쪽 2', @{O='Vertical';A=0;B=@{O='Horizontal';A=1;B=2}})
++    ,@('3R',   3, '왼쪽 2 + 오른쪽 1', @{O='Vertical';A=@{O='Horizontal';A=0;B=2};B=1})
++    ,@('3T',   3, '위 1 + 아래 2',     @{O='Horizontal';A=0;B=@{O='Vertical';A=1;B=2}})
++    ,@('3B',   3, '위 2 + 아래 1',     @{O='Horizontal';A=@{O='Vertical';A=0;B=1};B=2})
++    ,@('3COL', 3, '세로 3열',          @{O='Vertical';A=0;B=@{O='Vertical';A=1;B=2}})
++    ,@('3ROW', 3, '가로 3행',          @{O='Horizontal';A=0;B=@{O='Horizontal';A=1;B=2}})
++    ,@('4G',   4, '2×2 격자',          @{O='Vertical';A=@{O='Horizontal';A=0;B=2};B=@{O='Horizontal';A=1;B=3}})
++    ,@('4L',   4, '왼쪽 1 + 오른쪽 3', @{O='Vertical';A=0;B=@{O='Horizontal';A=1;B=@{O='Horizontal';A=2;B=3}}})
++    ,@('4R',   4, '왼쪽 3 + 오른쪽 1', @{O='Vertical';A=@{O='Horizontal';A=0;B=@{O='Horizontal';A=2;B=3}};B=1})
++    ,@('4T',   4, '위 1 + 아래 3',     @{O='Horizontal';A=0;B=@{O='Vertical';A=1;B=@{O='Vertical';A=2;B=3}}})
++    ,@('4B',   4, '위 3 + 아래 1',     @{O='Horizontal';A=@{O='Vertical';A=0;B=@{O='Vertical';A=1;B=2}};B=3})
++    ,@('4COL', 4, '세로 4열',          @{O='Vertical';A=0;B=@{O='Vertical';A=1;B=@{O='Vertical';A=2;B=3}}})
++    ,@('4ROW', 4, '가로 4행',          @{O='Horizontal';A=0;B=@{O='Horizontal';A=1;B=@{O='Horizontal';A=2;B=3}}})
++)) {
++    $script:NKLayouts[$def[0]] = [pscustomobject]@{ Id=$def[0]; Count=$def[1]; Name=$def[2]; Tree=$def[3] }
++}
++# v2.0 의 1~4칸과 같은 배치. 세션에 배치 정보가 없을 때와 칸 수 버튼의 기본값으로 쓴다.
++$script:NKLayoutDefault = @{ 1='1'; 2='2COL'; 3='3L'; 4='4G' }
++
++function Get-NKSpan($Node,[string]$O) {
++    if ($Node -is [int]) { return 1 }
++    $a = Get-NKSpan $Node.A $O; $b = Get-NKSpan $Node.B $O
++    if ($Node.O -eq $O) { return $a + $b }
++    return [Math]::Max($a,$b)
++}
++
++function Get-NKRatio($Node) {
++    $a = Get-NKSpan $Node.A $Node.O; $b = Get-NKSpan $Node.B $Node.O
++    return $a / ($a + $b)
++}
++
++function Get-NKLayoutRects($Node,[Drawing.RectangleF]$Rect) {
++    if ($Node -is [int]) { return [pscustomobject]@{ Index = $Node; Rect = $Rect } }
++    $r = Get-NKRatio $Node
++    if ($Node.O -eq 'Vertical') {
++        $w = $Rect.Width * $r
++        $ra = [Drawing.RectangleF]::new($Rect.X, $Rect.Y, $w, $Rect.Height)
++        $rb = [Drawing.RectangleF]::new($Rect.X + $w, $Rect.Y, $Rect.Width - $w, $Rect.Height)
++    } else {
++        $h = $Rect.Height * $r
++        $ra = [Drawing.RectangleF]::new($Rect.X, $Rect.Y, $Rect.Width, $h)
++        $rb = [Drawing.RectangleF]::new($Rect.X, $Rect.Y + $h, $Rect.Width, $Rect.Height - $h)
++    }
++    Get-NKLayoutRects $Node.A $ra
++    Get-NKLayoutRects $Node.B $rb
++}
++
++function Get-NKLayout([string]$Id) {
++    if ($Id -and $script:NKLayouts.Contains($Id)) { return $script:NKLayouts[$Id] }
++    return $null
++}
++
++function New-NKLayoutImages {
++    $list = [Windows.Forms.ImageList]::new()
++    $list.ImageSize = [Drawing.Size]::new(16,16)
++    $list.ColorDepth = 'Depth32Bit'
++    foreach ($l in $script:NKLayouts.Values) {
++        $bmp = [Drawing.Bitmap]::new(16,16)
++        $g = [Drawing.Graphics]::FromImage($bmp)
++        $brush = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(198,212,224))
++        try {
++            $g.FillRectangle([Drawing.Brushes]::White,1,2,14,12)
++            foreach ($leaf in @(Get-NKLayoutRects $l.Tree ([Drawing.RectangleF]::new(1,2,14,12)))) {
++                $x = [int][Math]::Round($leaf.Rect.X); $y = [int][Math]::Round($leaf.Rect.Y)
++                $w = [int][Math]::Round($leaf.Rect.Right) - $x; $h = [int][Math]::Round($leaf.Rect.Bottom) - $y
++                $g.FillRectangle($brush,$x,$y,$w,$h)
++                $g.DrawRectangle([Drawing.Pens]::SteelBlue,$x,$y,$w-1,$h-1)
++            }
++        } finally { $brush.Dispose(); $g.Dispose() }
++        [void]$list.Images.Add($l.Id, $bmp)
++    }
++    return $list
+ }
+ 
+ $script:NKColumns = @(
+@@ -1214,13 +1320,14 @@
+         $g.Dispose()
+         if ($folder) { [void]$script:NKIcons.Images.Add('k<dir>', $bmp) } else { [void]$script:NKIcons.Images.Add('k<file>', $bmp) }
+     }
++    $script:NKLayoutImages = New-NKLayoutImages
+     $script:NKGenericDir = [pscustomobject]@{Key='k<dir>';Type='파일 폴더'}
+     $script:NKGenericFile = [pscustomobject]@{Key='k<file>';Type='파일'}
+     $script:NKKinds = [Collections.Generic.Dictionary[string,object]]::new()
+     Initialize-NKShellInfo
+     $script:NKForm = [Windows.Forms.Form]::new()
+     $f = $script:NKForm
+-    $f.Text = '네칸 NeKan 2.1'
++    $f.Text = '네칸 NeKan 2.2'
+     $f.Font = [Drawing.Font]::new('맑은 고딕',9)
+     $f.StartPosition = 'CenterScreen'
+     $f.MinimumSize = [Drawing.Size]::new(760,540)
+@@ -1246,8 +1353,14 @@
+     Set-NKSearchMode Search
+     $script:NKLayoutButtons = [object[]]::new(4)
+     $top.Controls.AddRange(@($script:NKQuery,$script:NKLocalFind,$script:NKFind,$script:NKFullFind,$script:NKWinFind))
++    $script:NKLayoutMore = New-NKControl Button Left 22 28 '▾'
++    $script:NKTips.SetToolTip($script:NKLayoutMore,'칸 배치 전체 보기')
++    $top.Controls.Add($script:NKLayoutMore)
+     for ($i=3;$i -ge 0;$i--) {
+-        $b = New-NKControl Button Left 40 28 "$($i+1)칸"
++        $b = New-NKControl Button Left 46 28 "$($i+1)"
++        $b.ImageList = $script:NKLayoutImages
++        $b.TextImageRelation = 'ImageBeforeText'
++        $b.ImageAlign = 'MiddleLeft'
+         $script:NKLayoutButtons[$i] = $b
+         $top.Controls.Add($b)
+     }
+@@ -1274,39 +1387,81 @@
+     $script:NKNotice.BackColor = $script:NKNavy
+     $script:NKViews = [object[]]::new(4)
+     for ($i=0;$i -lt 4;$i++) { $script:NKViews[$i] = New-NKPaneView $i }
+-    $script:NKMainSplit = New-NKSplit Vertical
+-    $script:NKLeftSplit = New-NKSplit Horizontal
+-    $script:NKRightSplit = New-NKSplit Horizontal
+-    $script:NKMainSplit.Panel1.Controls.Add($script:NKLeftSplit)
+-    $script:NKMainSplit.Panel2.Controls.Add($script:NKRightSplit)
+-    $script:NKLeftSplit.Panel1.Controls.Add($script:NKViews[0].Root)
+-    $script:NKRightSplit.Panel1.Controls.Add($script:NKViews[1].Root)
+-    $script:NKLeftSplit.Panel2.Controls.Add($script:NKViews[2].Root)
+-    $script:NKRightSplit.Panel2.Controls.Add($script:NKViews[3].Root)
+-    $f.Controls.AddRange(@($script:NKMainSplit,$script:NKNotice,$script:NKTools,$top))
++    $script:NKLayoutHost = New-NKControl Panel Fill 940 600
++    $script:NKLayoutSplits = [Collections.Generic.List[object]]::new()
++    $f.Controls.AddRange(@($script:NKLayoutHost,$script:NKNotice,$script:NKTools,$top))
+     Set-NKLayout
+     foreach ($i in 0..3) { Update-NKHeader $i }
+ }
+ 
+-function Set-NKLayout {
+-    $n = $script:NKSession.Count
+-    $script:NKMainSplit.Panel2Collapsed = $n -eq 1
+-    $script:NKLeftSplit.Panel2Collapsed = $n -lt 4
+-    $script:NKRightSplit.Panel2Collapsed = $n -lt 3
+-    if ($n -eq 3) {
+-        $script:NKViews[3].Root.Parent = $script:NKLeftSplit.Panel2
+-        $script:NKViews[2].Root.Parent = $script:NKRightSplit.Panel2
+-    } else {
+-        $script:NKViews[2].Root.Parent = $script:NKLeftSplit.Panel2
+-        $script:NKViews[3].Root.Parent = $script:NKRightSplit.Panel2
++function Add-NKLayoutNode($Node,$Parent) {
++    if ($Node -is [int]) {
++        $root = $script:NKViews[$Node].Root
++        $root.Dock = 'Fill'
++        $Parent.Controls.Add($root)
++        return
++    }
++    $s = [Windows.Forms.SplitContainer]::new()
++    $s.Dock = 'Fill'
++    $s.Orientation = $Node.O
++    $s.SplitterWidth = 6
++    $s.BackColor = $script:NKIdle
++    $Parent.Controls.Add($s)
++    $script:NKLayoutSplits.Add([pscustomobject]@{ Split=$s; Ratio=(Get-NKRatio $Node) })
++    Add-NKLayoutNode $Node.A $s.Panel1
++    Add-NKLayoutNode $Node.B $s.Panel2
++}
++
++function Set-NKSplitSizes {
++    foreach ($e in $script:NKLayoutSplits) {
++        $s = $e.Split
++        $vertical = $s.Orientation -eq 'Vertical'
++        $total = $(if ($vertical) { $s.Width } else { $s.Height }) - $s.SplitterWidth
++        if ($total -le 0) { continue }
++        $min = [Math]::Min($(if ($vertical) { 150 } else { 100 }), [Math]::Floor($total / 2))
++        try {
++            $s.Panel1MinSize = 0
++            $s.Panel2MinSize = 0
++            $s.SplitterDistance = [int][Math]::Max($min, [Math]::Min($total - $min, [Math]::Round($e.Ratio * $total)))
++            $s.Panel1MinSize = $min
++            $s.Panel2MinSize = $min
++        } catch { }
++        $s.PerformLayout()
+     }
+-    foreach ($i in 0..3) {
++}
++
++function Update-NKLayoutButtons {
++    for ($i = 0; $i -lt 4; $i++) {
++        $n = $i + 1
+         $b = $script:NKLayoutButtons[$i]
+-        $b.BackColor = if ($i+1 -eq $n) { $script:NKAccent } else { $script:NKNavy }
++        $b.BackColor = if ($n -eq $script:NKSession.Count) { $script:NKAccent } else { $script:NKNavy }
+         $b.ForeColor = 'White'
++        $variant = Get-NKLayout $script:NKSession.Variants[$n]
++        if (!$variant) { $variant = Get-NKLayout $script:NKLayoutDefault[$n] }
++        $b.ImageKey = $variant.Id
++        $script:NKTips.SetToolTip($b, "${n}칸 · $($variant.Name)`n클릭: 이 배치로 전환 · 오른쪽 클릭 또는 ▾: 다른 배치 선택")
+     }
+ }
+ 
++function Set-NKLayout {
++    $layout = Get-NKLayout $script:NKSession.Layout
++    if (!$layout) { $layout = Get-NKLayout $script:NKLayoutDefault[$script:NKSession.Count] }
++    $layoutHost = $script:NKLayoutHost
++    $layoutHost.SuspendLayout()
++    try {
++        foreach ($v in $script:NKViews) { if ($v.Root.Parent) { $v.Root.Parent.Controls.Remove($v.Root) } }
++        foreach ($e in $script:NKLayoutSplits) { $e.Split.Dispose() }
++        $script:NKLayoutSplits.Clear()
++        $layoutHost.Controls.Clear()
++        Add-NKLayoutNode $layout.Tree $layoutHost
++    } finally { $layoutHost.ResumeLayout($true) }
++    # 창 크기를 먼저 반영해야 분할 비율이 실제 칸 크기로 계산된다.
++    if ($script:NKForm) { $script:NKForm.PerformLayout() }
++    $layoutHost.PerformLayout()
++    Set-NKSplitSizes
++    Update-NKLayoutButtons
++}
++
+ function Update-NKHeader($Index) {
+     $v = $script:NKViews[$Index]
+     $p = $script:NKSession.Panes[$Index]
+@@ -1536,6 +1691,7 @@
+ 
+ 즐겨찾기에서 현재 폴더를 추가하거나 삭제할 수 있습니다.
+ 패널 수를 줄여도 숨겨진 패널의 탭은 유지됩니다.
++상단 1~4 버튼은 칸 수를 바꾸고, 오른쪽 클릭이나 ▾ 버튼으로 위 1 + 아래 2 같은 배치를 고를 수 있습니다.
+ 
+ Ctrl+T / Ctrl+W    새 탭 / 탭 닫기
+ Ctrl+Tab / Ctrl+Shift+Tab    다음 탭 / 이전 탭
+@@ -4586,9 +4742,11 @@
+ }
+ 
+ function Switch-NKLayout {
+-    param([int]$Count)
++    param([string]$Layout)
+     $old = $script:NKSession.Count
+-    $script:NKSession.Count = $Count
++    if ($Layout -eq $script:NKSession.Layout) { [void]$script:NKViews[$script:NKSession.Active].List.Focus(); return }
++    Set-NKSessionLayout $script:NKSession $Layout
++    $Count = $script:NKSession.Count
+     if ($script:NKSession.Active -ge $Count) { $script:NKSession.Active = $Count - 1 }
+     Set-NKDirty
+     $script:NKRendering = $true
+@@ -4600,6 +4758,27 @@
+     [void]$script:NKViews[$script:NKSession.Active].List.Focus()
+ }
+ 
++function Show-NKLayoutMenu([int]$Count = 0, $Anchor) {
++    $menu = [Windows.Forms.ContextMenuStrip]::new()
++    try {
++        $menu.ImageList = $script:NKLayoutImages
++        $group = 0
++        foreach ($l in $script:NKLayouts.Values) {
++            if ($Count -and $l.Count -ne $Count) { continue }
++            if ($group -and $l.Count -ne $group) { [void]$menu.Items.Add([Windows.Forms.ToolStripSeparator]::new()) }
++            $group = $l.Count
++            $item = [Windows.Forms.ToolStripMenuItem]::new("$($l.Count)칸 · $($l.Name)")
++            $item.ImageKey = $l.Id
++            $item.Tag = $l.Id
++            $item.Checked = ($l.Id -eq $script:NKSession.Layout)
++            $item.add_Click({ try { Switch-NKLayout $this.Tag } catch { Set-NKNotice $_.Exception.Message } })
++            [void]$menu.Items.Add($item)
++        }
++        $menu.Add_Closed({ param($sender,$eventArgs) $script:NKForm.BeginInvoke([Delegate]::CreateDelegate([Action],$sender,'Dispose')) | Out-Null })
++        $menu.Show($Anchor, [Drawing.Point]::new(0, $Anchor.Height))
++    } catch { $menu.Dispose(); Set-NKNotice $_.Exception.Message }
++}
++
+ function Invoke-NKCommand {
+     param($Action, [int]$Index = $script:NKSession.Active, $ClickedRow = $null)
+     $v = $script:NKViews[$Index]
+@@ -4911,8 +5090,10 @@
+         foreach ($n in 0..3) {
+             $button = $script:NKLayoutButtons[$n]
+             $button.Tag = $n+1
+-            $button.add_Click({ try { Switch-NKLayout $this.Tag } catch { Set-NKNotice $_.Exception.Message } })
++            $button.add_Click({ try { Switch-NKLayout $script:NKSession.Variants[[int]$this.Tag] } catch { Set-NKNotice $_.Exception.Message } })
++            $button.add_MouseUp({ param($sender,$e) if ($e.Button -eq 'Right') { Show-NKLayoutMenu ([int]$sender.Tag) $sender } })
+         }
++        $script:NKLayoutMore.add_Click({ Show-NKLayoutMenu 0 $this })
+         $script:NKQuery.add_TextChanged({
+             $script:NKEditSerial++
+             $script:NKQueryEdited = $script:NKEditSerial
+@@ -4933,6 +5114,7 @@
+         $script:NKForm.add_Shown({
+             $script:NKRendering = $false
+             try {
++                Set-NKSplitSizes
+                 [void]$script:NKViews[$script:NKSession.Active].List.Focus()
+                 for ($i=0; $i -lt $script:NKSession.Count; $i++) {
+                     Navigate-NK $i (Get-NKCurrentTab $i).Path
+@@ -4961,6 +5143,7 @@
+             }
+             if ($script:NKTips) { $script:NKTips.Dispose() }
+             if ($script:NKIcons) { $script:NKIcons.Dispose() }
++            if ($script:NKLayoutImages) { $script:NKLayoutImages.Dispose() }
+         }
+         if ($script:NKListMenu) { $script:NKListMenu.Dispose() }
+         $lock.Dispose()
+@@ -5013,23 +5196,32 @@
+                 Set-NKSearchMode $mode
+                 if ($script:NKSearchMode -ne $mode) { throw '검색 모드 전환 오류' }
+             }
+-            foreach ($n in 1..4) {
+-                $session.Count = $n
++            if ($script:NKLayouts.Count -ne 16) { throw '칸 배치 목록 오류' }
++            foreach ($l in $script:NKLayouts.Values) {
++                Set-NKSessionLayout $session $l.Id
+                 Set-NKLayout
+                 $script:NKForm.PerformLayout()
+-                $slots = @($script:NKLeftSplit.Panel1)
+-                if (!$script:NKMainSplit.Panel2Collapsed) {
+-                    $slots += $script:NKRightSplit.Panel1
+-                    if (!$script:NKLeftSplit.Panel2Collapsed) { $slots += $script:NKLeftSplit.Panel2 }
+-                    if (!$script:NKRightSplit.Panel2Collapsed) { $slots += $script:NKRightSplit.Panel2 }
+-                }
+-                for ($i = 0; $i -lt $n; $i++) {
+-                    if ($slots[$i].Controls.Count -ne 1 -or $slots[$i].Controls[0] -ne $script:NKViews[$i].Root) {
+-                        throw "$n 패널의 컨트롤 구성 오류"
+-                    }
+-                }
+-                if ($slots.Count -ne $n) { throw "$n 패널 배치 오류" }
+-            }
++                for ($i = 0; $i -lt 4; $i++) {
++                    $root = $script:NKViews[$i].Root
++                    if ($i -lt $l.Count) { if (!$root.Parent -or $root.FindForm() -ne $script:NKForm) { throw "$($l.Name) 배치의 $($i+1)칸 구성 오류" } }
++                    elseif ($root.Parent) { throw "$($l.Name) 배치의 숨김 칸 오류" }
++                }
++                if ($script:NKLayoutSplits.Count -ne $l.Count - 1) { throw "$($l.Name) 배치의 분할 수 오류" }
++                if (!$script:NKLayoutImages.Images.ContainsKey($l.Id)) { throw "$($l.Name) 배치 아이콘 오류" }
++            }
++            $json = ConvertTo-NKSessionJson $session
++            $back = ConvertFrom-NKSessionJson $json
++            if ($back.Layout -ne $session.Layout -or $back.Count -ne $session.Count -or
++                $back.Variants[3] -ne $session.Variants[3] -or $back.Variants[4] -ne $session.Variants[4]) { throw '칸 배치 저장 오류' }
++            $legacyPanes = @(foreach ($i in 0..3) { @{ selected = 0; paths = @('C:\NeKan-Test') } })
++            $legacy = ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 3; active = 0; panes = $legacyPanes } -Depth 6)
++            if ($legacy.Layout -ne '3L') { throw '이전 세션 배치 오류' }
++            $bad = ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 2; active = 0; layout = 'XX'; panes = $legacyPanes } -Depth 6)
++            if ($bad.Layout -ne '2COL') { throw '잘못된 배치 복구 오류' }
++            $mismatch = ConvertFrom-NKSessionJson (ConvertTo-Json @{ count = 3; active = 0; layout = '4G'; panes = $legacyPanes } -Depth 6)
++            if ($mismatch.Layout -ne '3L') { throw '칸 수 불일치 복구 오류' }
++            Set-NKSessionLayout $session '4G'
++            Set-NKLayout
+             for ($k = 0; $k -lt $script:NKColumns.Count; $k++) {
+                 $script:NKViews[0].SortColumn = $k
+                 Show-NKRows 0 @($doc,$folderDoc) '점검'
+@@ -5060,6 +5252,7 @@
+             if ($script:NKForm) { $script:NKForm.Dispose() }
+             foreach ($v in $script:NKViews) { if ($v.Root -and !$v.Root.IsDisposed) { $v.Root.Dispose() } }
+             if ($script:NKIcons) { $script:NKIcons.Dispose() }
++            if ($script:NKLayoutImages) { $script:NKLayoutImages.Dispose() }
+         }
+         '네칸 자체 점검에 성공했습니다. (아이콘: {0})' -f $(if ($script:NKShellInfo) { 'Windows 기본 아이콘' } else { '내장 기본 아이콘 — Add-Type 제한' })
+     }
