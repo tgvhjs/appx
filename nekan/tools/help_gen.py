@@ -5,7 +5,7 @@ import os, sys
 OUT = sys.argv[1]
 HELP = os.path.join(OUT, 'help')
 os.makedirs(HELP, exist_ok=True)
-VERSION = '2.9.2'
+VERSION = '2.9.3'
 
 CSS = r"""
 :root { --navy:#1f3a5f; --accent:#2f6fb2; --light:#eef3f9; --line:#d5dde8; --warn:#fff4e0; --ok:#e9f6ec; }
@@ -421,6 +421,7 @@ page('08-search.html', '검색과 FindAll', '네 가지 찾기 방법과 FindAll
 <tr><td>파일 · 폴더 · 전체</td><td>파일만, 폴더만, 둘 다 중에서 고릅니다.</td></tr>
 <tr><td>확장자 · 최대 · 기간</td><td>확장자(예: xlsx), 최대 결과 수, 수정한 기간으로 좁힙니다.</td></tr>
 <tr><td>자동 · 색인 · 실시간</td><td>자동: 색인이 있는 곳은 색인으로, 없는 곳은 직접 찾습니다. 색인: 색인이 있는 곳만(가장 빠름). 실시간: 직접 뒤집니다(가장 최신, 느림).</td></tr>
+<tr><td>결과 목록</td><td>이름 · 수정일 · 만든 날짜 · 크기(KB) · 경로가 나옵니다. 열 머리글을 누르면 그 열로 정렬합니다.</td></tr>
 <tr><td>결과 내 필터</td><td>나온 결과를 다시 거릅니다.</td></tr>
 <tr><td>내보내기</td><td>결과를 CSV(엑셀에서 열리는 쉼표 구분 파일)로 저장합니다.</td></tr>
 <tr><td>결과 두 번 클릭</td><td>네칸에서 연 FindAll 창이면, 네칸의 선택한 칸이 그 파일의 위치로 이동합니다. FindAll만 따로 실행했다면 파일을 엽니다.</td></tr>
@@ -430,6 +431,7 @@ page('08-search.html', '검색과 FindAll', '네 가지 찾기 방법과 FindAll
 <ul>
 <li>FindAll 창은 하나만 뜹니다. 이미 열려 있을 때 <kbd>F4</kbd>를 누르면 그 창이 앞으로 오고, 네칸 검색칸의 글자로 바로 찾습니다.</li>
 <li>네칸을 닫아도 FindAll 창은 그대로 쓸 수 있습니다.</li>
+<li>색인에는 만든 날짜도 들어 있어서, 네칸의 <b>색인</b> 검색 결과에서도 <b>만든 날짜</b> 열을 볼 수 있습니다. 2.9.2 이하에서 바꾼 경우에는 FindAll 창을 처음 열 때 색인을 한 번 새로 만들고, 그 전까지 색인 결과의 만든 날짜는 비어 있습니다.</li>
 <li>네칸이 꺼내 둔 <code>%LOCALAPPDATA%\\NeKan\\FindAll.ps1</code>은 FindAll 단독 실행 파일과 같습니다. FindAll만 쓰고 싶은 분은 이 파일을 실행해도 됩니다.</li>
 </ul>
 """)
@@ -584,6 +586,8 @@ page('11-trouble.html', '문제 해결', '실행이 안 될 때, 이상하게 �
 <tr><td>색인 검색 결과가 없음 · '아직 FindAll 색인이 없습니다'</td><td>색인을 아직 만들지 않았습니다. <kbd>F4</kbd>로 FindAll 창을 열어 두면 배경에서 만듭니다. 급하면 <b>하위 검색</b>을 쓰세요. → <a href="08-search.html">검색과 FindAll</a></td></tr>
 <tr><td><kbd>F4</kbd>를 눌러도 FindAll 창이 안 뜸 · 'FindAll 창이 15초 안에 뜨지 않았습니다' · '시작되자마자 끝났습니다'</td><td>보안 정책이 네칸에서 PowerShell을 새로 띄우는 것을 막았을 수 있습니다. 이때도 FindAll은 따로 쓸 수 있습니다. <code>%LOCALAPPDATA%\\NeKan\\FindAll.ps1</code>을 오른쪽 클릭 → <b>PowerShell에서 실행</b>으로 띄워 쓰세요. 그렇게 해도 안 뜨면 나오는 오류 문구를 확인하세요.</td></tr>
 <tr><td>FindAll을 닫으려는데 '색인이 진행 중입니다'</td><td>색인을 만드는 중입니다. <b>아니요</b>를 누르고 창을 최소화해 두면 계속 만듭니다. 닫아도 이미 만든 색인은 남고, 만들던 것은 다음에 열 때 다시 만듭니다.</td></tr>
+<tr><td>색인 결과의 만든 날짜가 비어 있음</td><td>예전 형식의 색인입니다. FindAll 창을 열어 두면 색인을 새 형식으로 다시 만들고, 그 뒤에는 채워집니다.</td></tr>
+<tr><td>예전 FindAll이 '색인 손상'이라며 색인을 다시 만듦</td><td>2.9.3에 든 FindAll(vF9.4)은 색인을 새 형식으로 만들어서, 예전 FindAll은 읽지 못합니다. 따로 쓰던 FindAll 파일도 새 버전으로 바꾸세요.</td></tr>
 <tr><td>FindAll 결과를 두 번 클릭했더니 파일이 열림</td><td>FindAll을 따로 실행한 경우입니다. 결과를 오른쪽 클릭 → <b>네칸에서 위치 열기</b>를 쓰세요. (네칸이 켜져 있어야 합니다.)</td></tr>
 <tr><td>화면 배치가 꼬였거나 처음 상태로 돌리고 싶음</td><td><a href="10-settings.html">설정 저장과 초기화</a>를 따라 session.json을 지웁니다.</td></tr>
 <tr><td>자세한 도움말이 안 열림</td><td>네칸이 도움말을 <code>%LOCALAPPDATA%\\NeKan\\help</code>에 풀어 놓고 브라우저로 엽니다. 브라우저가 안 뜨면 그 폴더의 <code>index.html</code>을 직접 두 번 클릭하세요.</td></tr>

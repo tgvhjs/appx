@@ -1,0 +1,484 @@
+--- FindAll-vF9.3.1.txt
++++ FindAll-vF9.4.txt
+@@ -1,7 +1,11 @@
+ # =====================================================================
+-#  FindAll vF9.3.1  -  보안 PC용 파일 탐색기 (드라이브 색인 + 우선순위 + 범위 설정 + 드라이브 자동 정리 + 탐색기식 폴더 트리 + 바로가기 따라가기)
++#  FindAll vF9.4  -  보안 PC용 파일 탐색기 (드라이브 색인 + 우선순위 + 범위 설정 + 드라이브 자동 정리 + 탐색기식 폴더 트리 + 바로가기 따라가기)
+ #  전문을 복사해 PowerShell ISE 에 붙여넣고 F5 → 창이 뜹니다.
+ #
++#  [vF9.4 추가]  결과 목록에 '만든 날짜' 열을 추가했습니다. (색인에도 만든 날짜를 담습니다)
++#    - 이 버전으로 처음 실행하면 옛 형식 색인을 배경에서 한 번 새로 만듭니다. 다 만들기 전까지 색인 결과의 만든 날짜는 비어 있습니다
++#    - vF9.3.1 이하 FindAll 은 새 형식 색인을 읽지 못합니다. 여러 PC·버전을 섞어 쓰지 말고 모두 새 버전으로 바꾸세요
++#
+ #  [vF9.3.1 수정]  FindAll 을 두 번 실행해도 앞서 열린 창의 색인 작업을 건드리지 않습니다.
+ #    - 이미 열려 있으면 드라이브 점검·정리를 하지 않고 그 창만 앞으로 가져옵니다
+ #
+@@ -78,7 +82,7 @@
+ using System.Text.RegularExpressions;
+ using System.Threading;
+ 
+-namespace FindAll6r1
++namespace FindAll7
+ {
+     public static class Util
+     {
+@@ -202,6 +206,7 @@
+         public string Name { get; set; }
+         public double? SizeKB { get; set; }
+         public DateTime? Modified { get; set; }
++        public DateTime? Created { get; set; }
+         public string Path { get; set; }
+ 
+         public Hit() { }
+@@ -209,6 +214,13 @@
+         {
+             Type = type; Name = name; SizeKB = kb; Path = path;
+             if (ticks > 0) Modified = new DateTime(ticks); else Modified = null;
++            Created = null;
++        }
++        public Hit(string type, string name, double? kb, long ticks, long cticks, string path)
++        {
++            Type = type; Name = name; SizeKB = kb; Path = path;
++            if (ticks > 0) Modified = new DateTime(ticks); else Modified = null;
++            if (cticks > 0) Created = new DateTime(cticks); else Created = null;
+         }
+     }
+ 
+@@ -218,6 +230,7 @@
+         public long BuiltUtcTicks;
+         public long Items, Dirs, Files, Skipped;
+         public double Seconds;
++        public int Format;
+ 
+         public DateTime BuiltLocal { get { return new DateTime(BuiltUtcTicks, DateTimeKind.Utc).ToLocalTime(); } }
+         public double AgeHours { get { return (DateTime.UtcNow - new DateTime(BuiltUtcTicks, DateTimeKind.Utc)).TotalHours; } }
+@@ -228,6 +241,7 @@
+             try
+             {
+                 IndexMeta m = new IndexMeta();
++                m.Format = 6;
+                 foreach (string ln in File.ReadAllLines(file, Encoding.UTF8))
+                 {
+                     int eq = ln.IndexOf('=');
+@@ -244,6 +258,7 @@
+                         case "Files": m.Files = long.Parse(v, ci); break;
+                         case "Skipped": m.Skipped = long.Parse(v, ci); break;
+                         case "Seconds": m.Seconds = double.Parse(v, ci); break;
++                        case "Format": m.Format = int.Parse(v, ci); break;
+                     }
+                 }
+                 if (m.Root == null || m.BuiltUtcTicks <= 0) return null;
+@@ -263,6 +278,7 @@
+             sb.Append("Files=").Append(Files.ToString(ci)).Append('\n');
+             sb.Append("Skipped=").Append(Skipped.ToString(ci)).Append('\n');
+             sb.Append("Seconds=").Append(Seconds.ToString("0.0", ci)).Append('\n');
++            sb.Append("Format=").Append(Format.ToString(ci)).Append('\n');
+             string tmp = file + ".tmp";
+             File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
+             if (File.Exists(file)) File.Delete(file);
+@@ -385,7 +401,7 @@
+                     FileStream fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
+                     GZipStream gz = new GZipStream(fs, CompressionMode.Compress);
+                     writer = new StreamWriter(gz, new UTF8Encoding(false), 1 << 16);
+-                    writer.Write("#FF6\n");
++                    writer.Write("#FF7\n");
+                 }
+                 int roots = 0;
+                 foreach (string r0 in Roots)
+@@ -399,8 +415,10 @@
+                     {
+                         if (roots > 0) break;
+                         long tk = 0;
++                        long ctk = 0;
+                         try { tk = Directory.GetLastWriteTime(r).Ticks; } catch (Exception) { }
+-                        writer.Write("D\t0\t-1\t" + tk.ToString(CultureInfo.InvariantCulture) + "\t" + r + "\n");
++                        try { ctk = Directory.GetCreationTime(r).Ticks; } catch (Exception) { }
++                        writer.Write("D\t0\t-1\t" + tk.ToString(CultureInfo.InvariantCulture) + "\t" + ctk.ToString(CultureInfo.InvariantCulture) + "\t" + r + "\n");
+                     }
+                     queue.Enqueue(new Work(r, 0, 0));
+                     Interlocked.Increment(ref DirsFound);
+@@ -441,6 +459,7 @@
+                             m.Files = Interlocked.Read(ref Files);
+                             m.Skipped = Interlocked.Read(ref Skipped);
+                             m.Seconds = (DateTime.UtcNow - StartedUtc).TotalSeconds;
++                            m.Format = 7;
+                             m.Write(MetaFile);
+                         }
+                         Completed = true;
+@@ -525,6 +544,11 @@
+             try { return f.LastWriteTime.Ticks; } catch (Exception) { return 0; }
+         }
+ 
++        static long CTicksOf(FileSystemInfo f)
++        {
++            try { return f.CreationTime.Ticks; } catch (Exception) { return 0; }
++        }
++
+         bool Excluded(DirectoryInfo sd)
+         {
+             if (exNames.ContainsKey(sd.Name)) return true;
+@@ -562,7 +586,7 @@
+                         if (Excluded(sd)) continue;
+                         int id = Interlocked.Increment(ref nextId);
+                         sb.Append("D\t").Append(id.ToString(ci)).Append('\t').Append(w.Id.ToString(ci)).Append('\t')
+-                          .Append(TicksOf(sd).ToString(ci)).Append('\t').Append(sd.Name).Append('\n');
++                          .Append(TicksOf(sd).ToString(ci)).Append('\t').Append(CTicksOf(sd).ToString(ci)).Append('\t').Append(sd.Name).Append('\n');
+                         Interlocked.Increment(ref Items);
+                         if (w.Depth < MaxDepth) Enqueue(new Work(sd.FullName, id, w.Depth + 1));
+                     }
+@@ -573,7 +597,7 @@
+                         long len = 0;
+                         try { len = f.Length; } catch (Exception) { }
+                         sb.Append("F\t").Append(w.Id.ToString(ci)).Append('\t').Append(TicksOf(f).ToString(ci)).Append('\t')
+-                          .Append(len.ToString(ci)).Append('\t').Append(f.Name).Append('\n');
++                          .Append(len.ToString(ci)).Append('\t').Append(CTicksOf(f).ToString(ci)).Append('\t').Append(f.Name).Append('\n');
+                         Interlocked.Increment(ref Items);
+                         Interlocked.Increment(ref Files);
+                     }
+@@ -590,7 +614,7 @@
+                 if (pathOk && WantDir && Q.Test(sd.Name))
+                 {
+                     long tk = TicksOf(sd);
+-                    if (CutTicks <= 0 || tk >= CutTicks) AddHit(new Hit("DIR", sd.Name, null, tk, sd.FullName));
++                    if (CutTicks <= 0 || tk >= CutTicks) AddHit(new Hit("DIR", sd.Name, null, tk, CTicksOf(sd), sd.FullName));
+                 }
+                 if (w.Depth < MaxDepth) Enqueue(new Work(sd.FullName, 0, w.Depth + 1));
+             }
+@@ -611,7 +635,7 @@
+                         if (CutTicks > 0 && tk < CutTicks) continue;
+                         long len = 0;
+                         try { len = f.Length; } catch (Exception) { }
+-                        AddHit(new Hit("FILE", f.Name, Math.Round(len / 1024.0, 1), tk, f.FullName));
++                        AddHit(new Hit("FILE", f.Name, Math.Round(len / 1024.0, 1), tk, CTicksOf(f), f.FullName));
+                     }
+                 }
+                 catch (Exception) { Interlocked.Increment(ref Skipped); }
+@@ -627,6 +651,7 @@
+         public string[] Names;
+         public int[] Parent;
+         public long[] Ticks;
++        public long[] CTicks;  // creation time (0 = unknown)
+         public long[] Sizes;   // -1 = folder
+         public int Count;
+         public int DirCount;
+@@ -636,6 +661,7 @@
+             List<string> names = new List<string>(1 << 16);
+             List<int> parent = new List<int>(1 << 16);
+             List<long> ticks = new List<long>(1 << 16);
++            List<long> cticks = new List<long>(1 << 16);
+             List<long> sizes = new List<long>(1 << 16);
+             List<int> dParent = new List<int>(1 << 12);
+             List<string> dName = new List<string>(1 << 12);
+@@ -645,7 +671,13 @@
+             using (StreamReader sr = new StreamReader(gz, new UTF8Encoding(false), false, 1 << 16))
+             {
+                 string ln = sr.ReadLine();
+-                if (ln == null || !ln.StartsWith("#FF6")) throw new InvalidDataException("BAD_HEADER");
++                if (ln == null) throw new InvalidDataException("BAD_HEADER");
++                bool ff7;
++                if (ln.StartsWith("#FF7")) ff7 = true;
++                else if (ln.StartsWith("#FF6")) ff7 = false;
++                else throw new InvalidDataException("BAD_HEADER");
++                // FF6: D id parent mt name / F parent mt size name
++                // FF7: D id parent mt ct name / F parent mt size ct name
+                 while ((ln = sr.ReadLine()) != null)
+                 {
+                     if (ln.Length < 9) continue;
+@@ -653,28 +685,36 @@
+                     int a = ln.IndexOf('\t', 2); if (a < 0) continue;
+                     int b = ln.IndexOf('\t', a + 1); if (b < 0) continue;
+                     int c = ln.IndexOf('\t', b + 1); if (c < 0) continue;
++                    int e = c;
++                    long ct = 0;
++                    if (ff7)
++                    {
++                        e = ln.IndexOf('\t', c + 1); if (e < 0) continue;
++                    }
+                     if (kind == 'D')
+                     {
+                         int id = (int)Util.ParseLong(ln, 2, a);
+                         int par = (int)Util.ParseLong(ln, a + 1, b);
+                         long tk = Util.ParseLong(ln, b + 1, c);
+-                        string nm = ln.Substring(c + 1);
++                        if (ff7) ct = Util.ParseLong(ln, c + 1, e);
++                        string nm = ln.Substring(e + 1);
+                         if (id < 0) continue;
+                         while (dParent.Count <= id) { dParent.Add(-2); dName.Add(null); }
+                         dParent[id] = par;
+                         dName[id] = nm;
+                         if (id == 0) { root = nm; continue; }
+-                        names.Add(nm); parent.Add(par); ticks.Add(tk); sizes.Add(-1);
++                        names.Add(nm); parent.Add(par); ticks.Add(tk); cticks.Add(ct); sizes.Add(-1);
+                     }
+                     else if (kind == 'F')
+                     {
+-                        // F \t parent \t ticks \t size \t name
++                        // F \t parent \t ticks \t size \t [cticks \t] name
+                         int par = (int)Util.ParseLong(ln, 2, a);
+                         long tk = Util.ParseLong(ln, a + 1, b);
+                         long sz = Util.ParseLong(ln, b + 1, c);
+-                        string nm = ln.Substring(c + 1);
++                        if (ff7) ct = Util.ParseLong(ln, c + 1, e);
++                        string nm = ln.Substring(e + 1);
+                         if (nm.Length == 0) continue;
+-                        names.Add(nm); parent.Add(par); ticks.Add(tk); sizes.Add(sz < 0 ? 0 : sz);
++                        names.Add(nm); parent.Add(par); ticks.Add(tk); cticks.Add(ct); sizes.Add(sz < 0 ? 0 : sz);
+                     }
+                 }
+             }
+@@ -693,6 +733,7 @@
+             ix.Names = names.ToArray();
+             ix.Parent = parent.ToArray();
+             ix.Ticks = ticks.ToArray();
++            ix.CTicks = cticks.ToArray();
+             ix.Sizes = sizes.ToArray();
+             ix.Count = ix.Names.Length;
+             return ix;
+@@ -729,7 +770,7 @@
+                 if (!isDir && !Util.ExtOk(nm, exts)) continue;
+                 double? kb = null;
+                 if (!isDir) kb = Math.Round(Sizes[i] / 1024.0, 1);
+-                output.Add(new Hit(isDir ? "DIR" : "FILE", nm, kb, Ticks[i], Util.Join(DirPath[par], nm)));
++                output.Add(new Hit(isDir ? "DIR" : "FILE", nm, kb, Ticks[i], CTicks[i], Util.Join(DirPath[par], nm)));
+                 added++;
+             }
+             return added;
+@@ -779,7 +820,7 @@
+ '@
+ 
+ function Initialize-FFEngine {
+-    if ('FindAll6r1.ScanJob' -as [type]) { return $true }
++    if ('FindAll7.ScanJob' -as [type]) { return $true }
+     try {
+         Add-Type -TypeDefinition $global:FFEngineSrc -Language CSharp -ErrorAction Stop
+         return $true
+@@ -1267,7 +1308,7 @@
+     $base = Get-FFRootForm $OwnerPath
+     if ($c.Length -le $o.Length) { return $base }
+     $rest = $c.Substring($o.Length).TrimStart('\')
+-    return [FindAll6r1.Util]::Join($base, $rest)
++    return [FindAll7.Util]::Join($base, $rest)
+ }
+ 
+ function Test-FFLocal {
+@@ -1338,7 +1379,7 @@
+     foreach ($o in $global:FFScopes) {
+         if (-not $o.Index -or -not $o.Path) { continue }
+         $oc = Get-FFCanon $o.Path
+-        if ($oc.Length -lt $bestLen -and [FindAll6r1.Util]::IsUnder($c, $oc)) { $best = $o; $bestLen = $oc.Length }
++        if ($oc.Length -lt $bestLen -and [FindAll7.Util]::IsUnder($c, $oc)) { $best = $o; $bestLen = $oc.Length }
+     }
+     return $best
+ }
+@@ -1820,7 +1861,8 @@
+ }
+ 
+ # 색인 파일의 루트 표기만 새 경로로 바꾼다 (내용은 그대로 → 다시 색인하지 않아도 됨).
+-#   색인 파일 형식: 첫 줄 "#FF6", 둘째 줄 "D<tab>0<tab>-1<tab>시각<tab>루트", 나머지는 루트 기준 상대 정보
++#   색인 파일 형식: 첫 줄 "#FF7", 둘째 줄 "D<tab>0<tab>-1<tab>수정시각<tab>만든시각<tab>루트", 나머지는 루트 기준 상대 정보
++#   (옛 "#FF6" 은 만든시각 없이 5필드. 두 형식 모두 루트 경로는 마지막 필드)
+ function Move-FFIndexRoot {
+     param([string]$Id, [string]$NewRoot)
+     $xf = Get-FFIdxPath $Id 'ffx'
+@@ -1843,9 +1885,10 @@
+             if ($head.Count -gt 70000) { throw 'HEAD' }
+         }
+         $lines = $enc.GetString($head.ToArray()).Split("`n")
+-        if ($lines[0] -ne '#FF6' -or -not $lines[1].StartsWith("D`t0`t-1`t")) { throw 'FORMAT' }
++        if (($lines[0] -cne '#FF6' -and $lines[0] -cne '#FF7') -or -not $lines[1].StartsWith("D`t0`t-1`t")) { throw 'FORMAT' }
+         $f = $lines[1].Split("`t")
+-        $hb = $enc.GetBytes("#FF6`nD`t0`t-1`t" + $f[3] + "`t" + $NewRoot + "`n")
++        $f[$f.Length - 1] = $NewRoot
++        $hb = $enc.GetBytes($lines[0] + "`n" + ($f -join "`t") + "`n")
+         $fo = [System.IO.File]::Create($tmp)
+         $go = New-Object System.IO.Compression.GZipStream($fo, [System.IO.Compression.CompressionMode]::Compress)
+         $go.Write($hb, 0, $hb.Length)
+@@ -2147,7 +2190,7 @@
+     $s = Get-FFScope $Id
+     $xf = Get-FFIdxPath $Id 'ffx'
+     if ($s -and $xf -and (Test-Path -LiteralPath $xf)) {
+-        $m = [FindAll6r1.IndexMeta]::Read((Get-FFIdxPath $Id 'meta'))
++        $m = [FindAll7.IndexMeta]::Read((Get-FFIdxPath $Id 'meta'))
+         if ($m -and -not ([string]$m.Root).Equals((Get-FFRootForm $s.Path), [StringComparison]::OrdinalIgnoreCase)) { $m = $null }
+     }
+     $global:FFRt.Meta[$Id] = $m
+@@ -2187,7 +2230,7 @@
+     if (-not $m) { return }
+     if ($global:FFRt.Idx.ContainsKey($Id) -and $global:FFRt.IdxStamp[$Id] -eq $m.BuiltUtcTicks) { return }
+     $global:FFRt.LoadStamp[$Id] = $m.BuiltUtcTicks
+-    $global:FFRt.Loads[$Id] = [FindAll6r1.IndexLoad]::Begin((Get-FFIdxPath $Id 'ffx'), $Id)
++    $global:FFRt.Loads[$Id] = [FindAll7.IndexLoad]::Begin((Get-FFIdxPath $Id 'ffx'), $Id)
+ }
+ 
+ function Update-FFLoads {
+@@ -2299,7 +2342,7 @@
+     }
+     $root = Get-FFRootForm $s.Path
+     $ex = Get-FFExclusions @($root)
+-    $j = New-Object FindAll6r1.ScanJob
++    $j = New-Object FindAll7.ScanJob
+     $j.Tag = [string]$Id
+     $j.Roots = [string[]]@($root)
+     $j.OutFile = $xf
+@@ -2374,7 +2417,7 @@
+         if ($global:FFRt.Pend.Contains([string]$s.Id)) { continue }
+         if (-not (Test-FFPathOk $s)) { continue }   # 끊긴 드라이브는 건너뜀 (5분 캐시)
+         $m = Get-FFMeta $s.Id
+-        $stale = (-not $m) -or ($global:FFCfg.RefreshHours -gt 0 -and $m.AgeHours -gt $global:FFCfg.RefreshHours)
++        $stale = (-not $m) -or ($global:FFCfg.RefreshHours -gt 0 -and $m.AgeHours -gt $global:FFCfg.RefreshHours) -or ($m -and $m.Format -lt 7)
+         if ($stale) { $q += [string]$s.Id }
+     }
+     if ($q.Count -gt 0) { Request-FFIndex $q }
+@@ -2535,7 +2578,7 @@
+             if ($i -eq $k) { continue }
+             $a = [string]$items[$i].Canon
+             $b = [string]$items[$k].Canon
+-            if ([FindAll6r1.Util]::IsUnder($a, $b)) {
++            if ([FindAll7.Util]::IsUnder($a, $b)) {
+                 if ($a.Length -ne $b.Length -or $k -lt $i) { $dup = $true; break }
+             }
+         }
+@@ -2560,7 +2603,7 @@
+ 
+ function Invoke-FFIndexSearch {
+     param($Plan, $Q, $PQ, [string[]]$Exts, [bool]$WantFile, [bool]$WantDir, [int]$Max, [long]$Cut, [scriptblock]$Pump)
+-    $list = New-Object 'System.Collections.Generic.List[FindAll6r1.Hit]'
++    $list = New-Object 'System.Collections.Generic.List[FindAll7.Hit]'
+     $ex = [string[]]@(@($Exts) | Where-Object { $_ })
+     foreach ($part in $Plan.Idx) {
+         if ($Max -gt 0 -and $list.Count -ge $Max) { break }
+@@ -2575,12 +2618,12 @@
+     param([string[]]$Roots, $Q, $PQ, [string[]]$Exts, [bool]$WantFile, [bool]$WantDir, [int]$Max, [long]$Cut)
+     $ex = [string[]]@(@($Exts) | Where-Object { $_ })
+     $xc = Get-FFExclusions $Roots
+-    $j = New-Object FindAll6r1.ScanJob
++    $j = New-Object FindAll7.ScanJob
+     $j.Roots = [string[]]@($Roots)
+     $j.Q = $Q
+     if ($PQ) { $j.PQ = $PQ }
+     $j.Exts = $ex
+-    $j.Patterns = [FindAll6r1.ScanJob]::MakePatterns($Q, $ex)
++    $j.Patterns = [FindAll7.ScanJob]::MakePatterns($Q, $ex)
+     $j.WantFile = $WantFile
+     $j.WantDir = $WantDir
+     $j.Max = $Max
+@@ -2762,9 +2805,9 @@
+         [switch]$IndexOnly,
+         [ValidateSet('Date', 'Name', 'Size', 'Path')][string]$Sort
+     )
+-    $q = [FindAll6r1.Query]::Parse($Query)
++    $q = [FindAll7.Query]::Parse($Query)
+     $pq = $null
+-    if ($InPath) { $pq = [FindAll6r1.Query]::Parse($InPath) }
++    if ($InPath) { $pq = [FindAll7.Query]::Parse($InPath) }
+     $exts = @()
+     if ($Extension) { $exts = @($Extension | ForEach-Object { '.' + $_.TrimStart('.').ToLower() }) }
+     $wantFile = -not $FolderOnly
+@@ -3565,7 +3608,7 @@
+     [System.Windows.Forms.Application]::EnableVisualStyles()
+ 
+     $F = New-Object Windows.Forms.Form
+-    $F.Text = 'findall vF9.3.1 - 파일 탐색기'
++    $F.Text = 'findall vF9.4 - 파일 탐색기'
+     $F.Size = New-Object Drawing.Size(1200, 760)
+     $F.StartPosition = 'CenterScreen'
+     $F.MinimumSize = New-Object Drawing.Size(940, 520)
+@@ -3710,10 +3753,11 @@
+ 
+     $lv = New-Object Windows.Forms.ListView
+     $lv.View = 'Details'; $lv.FullRowSelect = $true; $lv.GridLines = $true; $lv.Dock = 'Fill'
+-    [void]$lv.Columns.Add('이름', 320)
++    [void]$lv.Columns.Add('이름', 300)
+     [void]$lv.Columns.Add('수정일', 120)
++    [void]$lv.Columns.Add('만든 날짜', 120)
+     [void]$lv.Columns.Add('KB', 70)
+-    [void]$lv.Columns.Add('경로', 440)
++    [void]$lv.Columns.Add('경로', 360)
+ 
+     $center.Controls.Add($lv)
+     $center.Controls.Add($filPanel)
+@@ -4069,11 +4113,11 @@
+                         if ($lk) {
+                             # 바로가기: .lnk 하나만 읽어 원래 폴더를 찾는다 (폴더 전체는 읽지 않음)
+                             $li = $null
+-                            if ($S.Helper) { try { $li = [FindAll9.DirList]::Resolve([FindAll6r1.Util]::Join($path, $part), $false) } catch { } }
++                            if ($S.Helper) { try { $li = [FindAll9.DirList]::Resolve([FindAll7.Util]::Join($path, $part), $false) } catch { } }
+                             if (-not $li -or [int]$li.Kind -ne 1) { $ok = $false; break }
+                             $next = & $newLink $li
+                         }
+-                        else { $next = & $newDir $nm ([FindAll6r1.Util]::Join($path, $nm)) }
++                        else { $next = & $newDir $nm ([FindAll7.Util]::Join($path, $nm)) }
+                         & $insertDir $cur $next
+                     }
+                     if ($next.Checked) { $ok = $false; break }              # 상위 폴더가 이미 선택됨
+@@ -4143,7 +4187,7 @@
+             # 자리표시는 맨 끝에 있다. 새 노드를 먼저 넣고 자리표시를 나중에 뺀다 (자식이 0개가 되는 순간이 없게)
+             if ($old.Count -eq 0) {
+                 $arr = New-Object System.Collections.ArrayList
+-                foreach ($nm in $names) { [void]$arr.Add((& $newDir $nm ([FindAll6r1.Util]::Join($base, $nm)))) }
++                foreach ($nm in $names) { [void]$arr.Add((& $newDir $nm ([FindAll7.Util]::Join($base, $nm)))) }
+                 foreach ($li in $links) { [void]$arr.Add((& $newLink $li)) }
+                 if ($arr.Count -gt 0) { $n.Nodes.AddRange([Windows.Forms.TreeNode[]]$arr.ToArray()) }
+             }
+@@ -4159,7 +4203,7 @@
+                         if ($ix -ge $at) { $at = $ix + 1 }
+                     }
+                     else {
+-                        $n.Nodes.Insert($at, (& $newDir $nm ([FindAll6r1.Util]::Join($base, $nm))))
++                        $n.Nodes.Insert($at, (& $newDir $nm ([FindAll7.Util]::Join($base, $nm))))
+                         $at++
+                     }
+                 }
+@@ -4291,7 +4335,7 @@
+             $m = Get-FFMeta $o.Id
+             if ($m) { Start-FFLoad $o.Id }
+             if ((Get-FFRunning $o.Id) -or $global:FFRt.Pend.Contains([string]$o.Id)) { continue }
+-            $stale = (-not $m) -or ($global:FFCfg.RefreshHours -gt 0 -and $m.AgeHours -gt $global:FFCfg.RefreshHours)
++            $stale = (-not $m) -or ($global:FFCfg.RefreshHours -gt 0 -and $m.AgeHours -gt $global:FFCfg.RefreshHours) -or ($m -and $m.Format -lt 7)
+             if ($stale -and -not $S.Asked.ContainsKey([string]$o.Id)) { $req += [string]$o.Id; $S.Asked[[string]$o.Id] = $true }
+         }
+         if ($req.Count -gt 0) { Request-FFIndex $req }
+@@ -4359,6 +4403,7 @@
+         param($r)
+         $it = New-Object Windows.Forms.ListViewItem ([string]$r.Name)
+         [void]$it.SubItems.Add($(if ($r.Modified) { '{0:yy-MM-dd HH:mm}' -f $r.Modified } else { '' }))
++        [void]$it.SubItems.Add($(if ($r.Created) { '{0:yy-MM-dd HH:mm}' -f $r.Created } else { '' }))
+         [void]$it.SubItems.Add($(if ($null -ne $r.SizeKB) { '{0:N0}' -f $r.SizeKB } else { '' }))
+         [void]$it.SubItems.Add([string]$r.Path)
+         $it.Tag = [string]$r.Path
+@@ -4374,7 +4419,7 @@
+             $v = @($v | Where-Object { $_.Name -like $pat -or $_.Path -like $pat })
+         }
+         if ($S.SortCol -ge 0) {
+-            $prop = @('Name', 'Modified', 'SizeKB', 'Path')[$S.SortCol]
++            $prop = @('Name', 'Modified', 'Created', 'SizeKB', 'Path')[$S.SortCol]
+             $v = @($v | Sort-Object $prop -Descending:$S.SortDesc)
+         }
+         $lv.BeginUpdate(); $lv.Items.Clear()
+@@ -4414,7 +4459,7 @@
+         if ($ps) {
+             $cand = Get-FFRootForm $ps
+             if (($cand -match '^[A-Za-z]:' -or $cand.StartsWith('\\')) -and [System.IO.Directory]::Exists($cand)) { $rootOverride = $cand }
+-            else { $pq = [FindAll6r1.Query]::Parse($ps) }
++            else { $pq = [FindAll7.Query]::Parse($ps) }
+         }
+         $targets = @()
+         if ($rootOverride) { $targets = @($rootOverride) } else { $targets = $sel }
+@@ -4422,7 +4467,7 @@
+ 
+         $o = & $getOpts
+         if (-not $o.WantFile -and -not $o.WantDir) { $st1.Text = '파일 또는 폴더 중 하나는 선택해야 합니다.'; return }
+-        $q = [FindAll6r1.Query]::Parse($qs)
++        $q = [FindAll7.Query]::Parse($qs)
+         $mode = 'auto'
+         if ($rbIdx.Checked) { $mode = 'idx' } elseif ($rbLive.Checked) { $mode = 'live' }
+         $plan = Get-FFPlan -Targets $targets -Mode $mode
+@@ -4758,7 +4803,7 @@
+             $dlg.FileName = ('findall_{0:yyyyMMdd_HHmm}.csv' -f (Get-Date))
+             if ($dlg.ShowDialog() -eq 'OK') {
+                 try {
+-                    $S.Rows.ToArray() | Select-Object Type, Name, SizeKB, Modified, Path |
++                    $S.Rows.ToArray() | Select-Object Type, Name, SizeKB, Modified, Created, Path |
+                         Export-Csv -LiteralPath $dlg.FileName -Encoding UTF8 -NoTypeInformation
+                     $st1.Text = "저장 완료: $($dlg.FileName)"
+                 }

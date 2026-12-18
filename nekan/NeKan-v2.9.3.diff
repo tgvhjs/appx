@@ -1,0 +1,84 @@
+--- NeKan-v2.9.2.ps1
++++ NeKan-v2.9.3.ps1
+@@ -1,11 +1,11 @@
+ #requires -Version 5.1
+-# 네칸 v2.9.2 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
++# 네칸 v2.9.3 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
+ # -SelfTest 옵션은 설정을 저장하거나 폴더를 조회하지 않고 화면 구성을 점검합니다.
+ #
+ # ──────────────────────────────────────────────────────────────
+ #  이 파일을 받은 분께 · 실행 방법 (설치 과정 없음)
+ # ──────────────────────────────────────────────────────────────
+-#  1. 파일 이름 끝의 .txt를 .ps1로 바꿉니다.  예) NeKan-v2.9.2.txt → NeKan-v2.9.2.ps1
++#  1. 파일 이름 끝의 .txt를 .ps1로 바꿉니다.  예) NeKan-v2.9.3.txt → NeKan-v2.9.3.ps1
+ #     확장자가 안 보이면 탐색기 위쪽 '보기' → '표시' → '파일 확장명'을 켭니다.
+ #     (Windows 10은 '보기' 탭의 '파일 확장명' 체크)
+ #  2. 받은 파일을 오른쪽 클릭 → 속성 → 아래쪽 '차단 해제'가 있으면 체크 → 확인
+@@ -380,7 +380,10 @@
+             $built = [datetime]::new([long]$meta.Built, [DateTimeKind]::Utc)
+             $gzip = [IO.Compression.GZipStream]::new($file, [IO.Compression.CompressionMode]::Decompress)
+             $reader = [IO.StreamReader]::new($gzip, $utf8, $true, 65536)
+-            if ($reader.ReadLine() -cne '#FF6') { throw 'header' }
++            $header = $reader.ReadLine()
++            if ($header -ceq '#FF7') { $fieldCount = 6 }
++            elseif ($header -ceq '#FF6') { $fieldCount = 5 }
++            else { throw 'header' }
+             $dirs = [Collections.Generic.Dictionary[string,string]]::new()
+             $parents = [Collections.Generic.Dictionary[string,string]]::new()
+             $needed = [Collections.Generic.HashSet[string]]::new()
+@@ -388,22 +391,26 @@
+             $count = 0
+             while ($null -ne ($line = $reader.ReadLine())) {
+                 $fields = $line.Split([char]9)
+-                if ($fields.Length -ne 5) { throw 'fields' }
++                if ($fields.Length -ne $fieldCount) { throw 'fields' }
+                 $isDir = $fields[0] -ceq 'D'
+-                $name = $fields[4]
++                $name = $fields[-1]
++                $cticks = 0L
+                 if ($isDir) {
+                     $key = $fields[1]
+                     $parent = $fields[2]
+                     $ticks = [long]$fields[3]
++                    if ($fieldCount -eq 6) { $cticks = [long]$fields[4] }
+                     $size = -1L
+                     if ($key -notmatch '^\d+$') { throw 'key' }
+                 } elseif ($fields[0] -ceq 'F') {
+                     $parent = $fields[1]
+                     $ticks = [long]$fields[2]
+                     $size = [long]$fields[3]
++                    if ($fieldCount -eq 6) { $cticks = [long]$fields[4] }
+                     if ($size -lt 0) { throw 'size' }
+                 } else { throw 'type' }
+                 if ($ticks -lt 0 -or $ticks -gt [datetime]::MaxValue.Ticks) { throw 'date' }
++                if ($cticks -lt 0 -or $cticks -gt [datetime]::MaxValue.Ticks) { throw 'date' }
+                 if ($isDir -and $key -eq '0') {
+                     if ($parent -ne '-1' -or $name.TrimEnd('\') -ne $root) { throw 'root' }
+                     $dirs.Add('0', $root)
+@@ -432,7 +439,7 @@
+                     IsDir = $isDir
+                     Size = $size
+                     Modified = [datetime]::new($ticks, [DateTimeKind]::Local)
+-                    Created = $null
++                    Created = if ($cticks -gt 0) { [datetime]::new($cticks, [DateTimeKind]::Local) } else { $null }
+                     ParentPath = $parent
+                 })
+             }
+@@ -1648,7 +1655,7 @@
+     Initialize-NKShellInfo
+     $script:NKForm = [Windows.Forms.Form]::new()
+     $f = $script:NKForm
+-    $f.Text = '네칸 NeKan 2.9.2'
++    $f.Text = '네칸 NeKan 2.9.3'
+     $f.Font = [Drawing.Font]::new('맑은 고딕',9)
+     $f.StartPosition = 'CenterScreen'
+     $f.MinimumSize = [Drawing.Size]::new(760,540)
+@@ -4627,7 +4634,7 @@
+             $tk = $null; $er = $null
+             [void][Management.Automation.Language.Parser]::ParseInput($ffText,[ref]$tk,[ref]$er)
+             if ($er.Count) { throw "FindAll 원본 구문 오류 ($($er.Count)개)" }
+-            if ($ffText.IndexOf('function ffgui') -lt 0 -or $ffText.IndexOf('FindAll vF9.3.1') -lt 0) { throw 'FindAll 원본 내용 오류' }
++            if ($ffText.IndexOf('function ffgui') -lt 0 -or $ffText.IndexOf('FindAll vF9.4') -lt 0) { throw 'FindAll 원본 내용 오류' }
+             if (!@($ffText -split "`r`n" | Where-Object { $_.StartsWith("'@") }).Count) { throw 'FindAll 원본 복원 오류' }
+             $ffDir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'NeKan-SelfTest-' + [guid]::NewGuid())
+             try {
