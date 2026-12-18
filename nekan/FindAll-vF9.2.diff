@@ -1,0 +1,40 @@
+--- FindAll-vF9.1.txt
++++ FindAll-vF9.2.txt
+@@ -1,7 +1,9 @@
+ # =====================================================================
+-#  FindAll vF9.1  -  보안 PC용 파일 탐색기 (드라이브 색인 + 우선순위 + 범위 설정 + 드라이브 자동 정리 + 탐색기식 폴더 트리 + 바로가기 따라가기)
++#  FindAll vF9.2  -  보안 PC용 파일 탐색기 (드라이브 색인 + 우선순위 + 범위 설정 + 드라이브 자동 정리 + 탐색기식 폴더 트리 + 바로가기 따라가기)
+ #  전문을 복사해 PowerShell ISE 에 붙여넣고 F5 → 창이 뜹니다.
+ #
++#  [vF9.2 수정]  탐색기에서 파일 오른쪽 클릭 → 'PowerShell에서 실행'으로 띄워도 뒤의 콘솔 창을 숨깁니다. (전에는 남아 있었고, 닫으면 FindAll도 꺼졌습니다)
++#
+ #  [vF9.1 추가]  작업 표시줄에서 PowerShell 과 따로 묶이고 전용 아이콘(돋보기)으로 보입니다. 바로 가기로 실행하면 뒤의 파란 콘솔 창은 숨깁니다.
+ #    - ISE 에서 실행하거나 Add-Type 이 막힌 PC 에서는 창 아이콘만 바뀌고 나머지는 예전과 같습니다
+ #
+@@ -3423,7 +3425,7 @@
+ 
+ # 바로 가기에서 -File/-Command로 실행했고 -NoExit가 없으면, 창을 닫을 때 프로세스도 끝난다.
+ function Test-TBOneShot([string]$CommandLine) {
+-    return ($CommandLine -match '(?i)\s-(file|f|command|c)\s') -and ($CommandLine -notmatch '(?i)\s-noe(xit)?(\s|$)')
++    return ($CommandLine -match '(?i)\s"?-(file|f|command|c)"?\s') -and ($CommandLine -notmatch '(?i)\s"?-noe(xit)?"?(\s|$)')
+ }
+ 
+ # 창을 띄우기 전에(ShowDialog 전) 부른다.
+@@ -3443,7 +3445,7 @@
+     $oneShot = Test-TBOneShot $cmd
+     $script:TBWindow = [pscustomobject]@{
+         Id = $Id
+-        Command = $(if ($Command) { $Command } elseif ($cmd -match '(?i)\s-(file|f|command|c)\s') { $cmd } else { $null })
++        Command = $(if ($Command) { $Command } elseif ($cmd -match '(?i)\s"?-(file|f|command|c)"?\s') { $cmd } else { $null })
+         Name = $Name
+         Icon = $(if ($IconPath) { "$IconPath,0" } else { $null })
+         HideConsole = $oneShot
+@@ -3477,7 +3479,7 @@
+     [System.Windows.Forms.Application]::EnableVisualStyles()
+ 
+     $F = New-Object Windows.Forms.Form
+-    $F.Text = 'findall vF9.1 - 파일 탐색기'
++    $F.Text = 'findall vF9.2 - 파일 탐색기'
+     $F.Size = New-Object Drawing.Size(1200, 760)
+     $F.StartPosition = 'CenterScreen'
+     $F.MinimumSize = New-Object Drawing.Size(940, 520)
