@@ -5,7 +5,7 @@ import os, sys
 OUT = sys.argv[1]
 HELP = os.path.join(OUT, 'help')
 os.makedirs(HELP, exist_ok=True)
-VERSION = '2.8.1'
+VERSION = '2.9'
 
 CSS = r"""
 :root { --navy:#1f3a5f; --accent:#2f6fb2; --light:#eef3f9; --line:#d5dde8; --warn:#fff4e0; --ok:#e9f6ec; }
@@ -91,6 +91,7 @@ page('01-start.html', '설치와 실행', '받은 파일 하나로 실행하고 
 <ul>
 <li>Windows 10 또는 Windows 11 (Windows에 기본으로 들어 있는 Windows PowerShell 5.1로 실행됩니다)</li>
 <li>따로 설치할 프로그램은 없습니다. 관리자 권한도 필요 없습니다.</li>
+<li>드라이브 전체를 찾는 <b>FindAll</b>(파일 이름 색인 검색 프로그램)도 이 파일 하나에 들어 있습니다. 따로 받을 것이 없습니다. → <a href="08-search.html">검색과 FindAll</a></li>
 </ul>
 
 <h2>처음 실행하기</h2>
@@ -380,8 +381,8 @@ page('08-search.html', '검색과 FindAll', '네 가지 찾기 방법과 FindAll
 <table>
 <tr><th>버튼</th><th>단축키</th><th>어디서 찾나</th><th>이럴 때</th></tr>
 <tr><td><b>하위 검색</b></td><td>{k('Ctrl','Shift','F')}</td><td>선택한 칸의 지금 폴더와 그 아래 모든 폴더를 직접 뒤집니다.</td><td>폴더 범위가 분명할 때. 색인이 없어도 됩니다.</td></tr>
-<tr><td><b>색인</b></td><td>{k('Ctrl','F')}</td><td>FindAll이 미리 만들어 둔 색인(파일 목록)에서 찾습니다.</td><td>드라이브 전체에서 아주 빠르게 찾을 때.</td></tr>
-<tr><td><b>FindAll 창</b></td><td>{k('F4')}</td><td>확장자 · 기간 · 범위 같은 조건을 정해 찾는 별도 창입니다.</td><td>조건을 자세히 걸어 찾거나 결과를 파일로 내보낼 때.</td></tr>
+<tr><td><b>색인</b></td><td>{k('Ctrl','F')}</td><td>FindAll 창이 미리 만들어 둔 색인(파일 목록)에서 찾습니다.</td><td>드라이브 전체에서 아주 빠르게 찾을 때. 색인이 있어야 합니다.</td></tr>
+<tr><td><b>FindAll 창</b></td><td>{k('F4')}</td><td>확장자 · 기간 · 범위 같은 조건을 정해 찾는 별도 창입니다. 색인도 이 창이 만듭니다.</td><td>조건을 자세히 걸어 찾거나, 색인을 만들거나, 결과를 파일로 내보낼 때.</td></tr>
 <tr><td><b>윈도우 검색</b></td><td>{k('Ctrl','Shift','E')}</td><td>Windows 탐색기의 검색으로 넘깁니다.</td><td>파일 내용까지 찾는 Windows 검색을 쓰고 싶을 때.</td></tr>
 </table>
 <ul>
@@ -391,21 +392,39 @@ page('08-search.html', '검색과 FindAll', '네 가지 찾기 방법과 FindAll
 </ul>
 
 <h2>색인이란</h2>
-<p>색인은 드라이브의 파일 이름을 미리 모아 둔 목록입니다. 색인은 <b>FindAll 프로그램</b>(네칸과 함께 쓰는 별도 검색 프로그램)이 만들고, 네칸은 그 색인을 읽기만 합니다. FindAll을 쓰지 않는 컴퓨터에는 색인이 없으므로 <b>색인</b> 버튼 대신 <b>하위 검색</b>이나 FindAll 창의 <b>실시간</b> 방식을 쓰세요.</p>
+<p>색인은 드라이브의 파일 이름을 미리 모아 둔 목록입니다. 색인은 <b>FindAll 창</b>이 만들고, 네칸의 <b>색인</b> 버튼은 그 색인을 읽기만 합니다. FindAll은 네칸 파일 안에 함께 들어 있어서 따로 설치할 것이 없습니다.</p>
+
+<h2>처음 색인 만들기 (한 번만)</h2>
+<ol class="steps">
+<li><kbd>F4</kbd>를 누르거나 위쪽 <b>FindAll 창</b> 버튼을 누릅니다. 별도 창이라 처음에는 뜨기까지 몇 초 걸립니다.</li>
+<li>처음 열면 이 컴퓨터의 드라이브가 모두 검색 범위로 잡히고, 색인이 배경에서 만들어집니다. 진행 상황은 창 아래쪽에 나옵니다. 그동안에도 검색할 수 있습니다. (자동 방식에서는 색인이 없는 곳을 직접 뒤져서 찾습니다.)</li>
+<li>색인은 <b>FindAll 창이 열려 있는 동안에만</b> 만들어집니다. 다 될 때까지 창을 닫지 말고 최소화해 두세요. 도중에 닫으면 만들던 것은 버리고, 다음에 FindAll 창을 열 때 다시 만듭니다. (이미 만든 색인은 그대로 남습니다.)</li>
+<li>다 만든 뒤에는 FindAll 창을 닫아도 네칸의 <b>색인</b>(<kbd>Ctrl</kbd>+<kbd>F</kbd>)으로 바로 찾을 수 있습니다. 색인이 오래되면 FindAll 창을 열 때 알아서 새로 만듭니다.</li>
+</ol>
+<div class="box warn">
+<p><b>네트워크 드라이브가 크면 첫 색인이 오래 걸릴 수 있습니다.</b> 필요 없는 드라이브는 FindAll 창 왼쪽 아래 <b>범위 설정 (이름·우선순위·색인)…</b>에서 색인을 끄거나 우선순위를 낮추세요.</p>
+</div>
 
 <h2>FindAll 창</h2>
 <table>
 <tr><th>부분</th><th>쓰는 법</th></tr>
 <tr><td>검색어</td><td>띄어 쓰면 모든 단어가 들어간 것(그리고), <code>"정확한 구문"</code>, <code>OR</code>(또는), <code>-제외할말</code>을 쓸 수 있습니다. <kbd>Enter</kbd>로 검색합니다.</td></tr>
-<tr><td>경로</td><td>찾을 폴더를 적거나 <b>폴더 선택</b>으로 고릅니다. 비워 두면 왼쪽 <b>검색 범위</b>에서 체크한 곳을 찾습니다.</td></tr>
-<tr><td>파일 · 폴더</td><td>파일만, 폴더만, 둘 다 중에서 고릅니다.</td></tr>
+<tr><td>왼쪽 검색 범위</td><td>드라이브와 등록한 폴더 목록입니다. 체크한 곳에서 찾습니다. (+)로 하위 폴더를 펼쳐 일부만 체크할 수 있습니다. <b>경로 추가</b> · <b>경로 삭제</b>로 범위를 넣고 빼고, <b>색인 갱신</b>으로 색인을 지금 새로 만듭니다.</td></tr>
+<tr><td>경로</td><td>폴더 이름 일부나 전체 경로를 적으면 그 폴더 안에서만 찾습니다. <b>폴더 선택</b>으로 골라도 됩니다. 비워 두면 왼쪽에서 체크한 범위를 찾습니다. 네칸에서 <kbd>F4</kbd>로 열면 그때 보던 폴더가 경로 칸 목록(▼)에 들어가 있습니다.</td></tr>
+<tr><td>파일 · 폴더 · 전체</td><td>파일만, 폴더만, 둘 다 중에서 고릅니다.</td></tr>
 <tr><td>확장자 · 최대 · 기간</td><td>확장자(예: xlsx), 최대 결과 수, 수정한 기간으로 좁힙니다.</td></tr>
 <tr><td>자동 · 색인 · 실시간</td><td>자동: 색인이 있는 곳은 색인으로, 없는 곳은 직접 찾습니다. 색인: 색인이 있는 곳만(가장 빠름). 실시간: 직접 뒤집니다(가장 최신, 느림).</td></tr>
 <tr><td>결과 내 필터</td><td>나온 결과를 다시 거릅니다.</td></tr>
 <tr><td>내보내기</td><td>결과를 CSV(엑셀에서 열리는 쉼표 구분 파일)로 저장합니다.</td></tr>
-<tr><td>결과 두 번 클릭</td><td>네칸에서 그 파일의 위치를 엽니다.</td></tr>
+<tr><td>결과 두 번 클릭</td><td>네칸에서 연 FindAll 창이면, 네칸의 선택한 칸이 그 파일의 위치로 이동합니다. FindAll만 따로 실행했다면 파일을 엽니다.</td></tr>
+<tr><td>결과 오른쪽 클릭</td><td>열기 · <b>네칸에서 위치 열기</b> · 탐색기에서 위치 열기 · 경로 복사 · 이 폴더에서 다시 검색 · 이 폴더를 검색 범위로 저장. (네칸에서 위치 열기는 네칸이 켜져 있을 때만 누를 수 있습니다.)</td></tr>
 </table>
 <p>창 아래쪽에는 고른 범위의 색인 상태와 '검색 수준'(지금 색인으로 바로 찾을 수 있는 비율)이 표시됩니다.</p>
+<ul>
+<li>FindAll 창은 하나만 뜹니다. 이미 열려 있을 때 <kbd>F4</kbd>를 누르면 그 창이 앞으로 오고, 네칸 검색칸의 글자로 바로 찾습니다.</li>
+<li>네칸을 닫아도 FindAll 창은 그대로 쓸 수 있습니다.</li>
+<li>네칸이 꺼내 둔 <code>%LOCALAPPDATA%\\NeKan\\FindAll.ps1</code>은 FindAll 단독 실행 파일과 같습니다. FindAll만 쓰고 싶은 분은 이 파일을 실행해도 됩니다.</li>
+</ul>
 """)
 
 # ---------------------------------------------------------------- 09
@@ -452,7 +471,7 @@ page('09-keys.html', '단축키와 마우스', '모든 단축키와 마우스 �
 <tr><td class="k">{k('F3')}</td><td>목록 거르기 칸으로</td></tr>
 <tr><td class="k">{k('Ctrl','Shift','F')}</td><td>하위 검색 (현재 폴더와 그 아래)</td></tr>
 <tr><td class="k">{k('Ctrl','F')}</td><td>색인 검색</td></tr>
-<tr><td class="k">{k('F4')}</td><td>FindAll 창 열기</td></tr>
+<tr><td class="k">{k('F4')}</td><td>FindAll 창 열기 (이미 열려 있으면 앞으로 가져와 검색어 넘기기)</td></tr>
 <tr><td class="k">{k('Ctrl','Shift','E')}</td><td>Windows 탐색기 검색</td></tr>
 <tr><td class="k">{k('Esc')}</td><td>검색 멈춤 → 거르기 지움 → 검색 결과에서 원래 폴더로 (상황에 따라 차례로)</td></tr>
 </table>
@@ -501,7 +520,9 @@ page('10-settings.html', '설정 저장과 초기화', '무엇이 어디에 저�
 <tr><td><code>%LOCALAPPDATA%\\NeKan\\favorites.json</code></td><td>즐겨찾기 목록</td></tr>
 <tr><td><code>%LOCALAPPDATA%\\NeKan\\NeKan.ico</code></td><td>작업 표시줄 · 바로 가기 아이콘 (지워도 다시 만들어집니다)</td></tr>
 <tr><td><code>%LOCALAPPDATA%\\NeKan\\help\\</code></td><td>자세한 도움말을 열 때 풀어 놓는 문서 (지워도 다시 만들어집니다)</td></tr>
-<tr><td><code>%LOCALAPPDATA%\\findall\\</code></td><td>FindAll 색인 (FindAll 프로그램이 만든 것)</td></tr>
+<tr><td><code>%LOCALAPPDATA%\\NeKan\\FindAll.ps1</code></td><td>네칸 안에 든 FindAll을 꺼내 둔 파일 (F4를 누를 때마다 확인해 다시 만듭니다)</td></tr>
+<tr><td><code>%LOCALAPPDATA%\\NeKan\\link\\</code></td><td>네칸과 FindAll이 주고받는 짧은 요청 파일 (지워도 됩니다)</td></tr>
+<tr><td><code>%LOCALAPPDATA%\\findall\\</code></td><td>FindAll 색인과 검색 범위 설정 (FindAll 창이 만든 것)</td></tr>
 </table>
 <p><code>%LOCALAPPDATA%</code>는 보통 <code>C:\\Users\\내이름\\AppData\\Local</code>입니다. Windows 탐색기 주소창(또는 시작 → 실행)에 <code>%LOCALAPPDATA%\\NeKan</code>을 그대로 넣으면 바로 열립니다. 네칸 주소창에는 실제 경로(C:\\Users\\…)를 넣어야 합니다.</p>
 
@@ -553,7 +574,10 @@ page('11-trouble.html', '문제 해결', '실행이 안 될 때, 이상하게 �
 <tr><td>네트워크 폴더가 느리거나 '불러오는 중'에서 오래 멈춤</td><td>네트워크 상태 문제일 수 있습니다. 다른 칸은 계속 쓸 수 있습니다. <kbd>F5</kbd>로 다시 시도하거나 탭을 닫으세요.</td></tr>
 <tr><td>Windows 바로 가기가 트리에 안 나옴</td><td>Windows 탐색기의 빠른 액세스를 읽지 못한 경우입니다. 트리를 오른쪽 클릭 → <b>트리 처음부터 다시 만들기</b>를 누르세요.</td></tr>
 <tr><td>열 머리글 오른쪽 클릭에서 파일 메뉴가 뜸</td><td>도구 줄 <b>보기 → 표시할 열</b>을 쓰세요. 같은 기능입니다.</td></tr>
-<tr><td>색인 검색 결과가 없음</td><td>이 컴퓨터에 FindAll 색인이 없을 수 있습니다. <b>하위 검색</b>을 쓰세요. → <a href="08-search.html">검색과 FindAll</a></td></tr>
+<tr><td>색인 검색 결과가 없음 · '아직 FindAll 색인이 없습니다'</td><td>색인을 아직 만들지 않았습니다. <kbd>F4</kbd>로 FindAll 창을 열어 두면 배경에서 만듭니다. 급하면 <b>하위 검색</b>을 쓰세요. → <a href="08-search.html">검색과 FindAll</a></td></tr>
+<tr><td><kbd>F4</kbd>를 눌러도 FindAll 창이 안 뜸</td><td>처음에는 몇 초 걸립니다. 10초쯤 지나도 안 뜨면 다시 누르세요. 그래도 안 되면 <code>%LOCALAPPDATA%\\NeKan\\FindAll.ps1</code>을 오른쪽 클릭 → <b>PowerShell에서 실행</b>으로 띄워 나오는 오류 문구를 확인하세요.</td></tr>
+<tr><td>FindAll을 닫으려는데 '색인이 진행 중입니다'</td><td>색인을 만드는 중입니다. <b>아니요</b>를 누르고 창을 최소화해 두면 계속 만듭니다. 닫아도 이미 만든 색인은 남고, 만들던 것은 다음에 열 때 다시 만듭니다.</td></tr>
+<tr><td>FindAll 결과를 두 번 클릭했더니 파일이 열림</td><td>FindAll을 따로 실행한 경우입니다. 결과를 오른쪽 클릭 → <b>네칸에서 위치 열기</b>를 쓰세요. (네칸이 켜져 있어야 합니다.)</td></tr>
 <tr><td>화면 배치가 꼬였거나 처음 상태로 돌리고 싶음</td><td><a href="10-settings.html">설정 저장과 초기화</a>를 따라 session.json을 지웁니다.</td></tr>
 <tr><td>자세한 도움말이 안 열림</td><td>네칸이 도움말을 <code>%LOCALAPPDATA%\\NeKan\\help</code>에 풀어 놓고 브라우저로 엽니다. 브라우저가 안 뜨면 그 폴더의 <code>index.html</code>을 직접 두 번 클릭하세요.</td></tr>
 </table>

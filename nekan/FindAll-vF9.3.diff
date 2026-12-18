@@ -1,0 +1,192 @@
+--- FindAll-vF9.2.txt
++++ FindAll-vF9.3.txt
+@@ -1,7 +1,12 @@
+ # =====================================================================
+-#  FindAll vF9.2  -  보안 PC용 파일 탐색기 (드라이브 색인 + 우선순위 + 범위 설정 + 드라이브 자동 정리 + 탐색기식 폴더 트리 + 바로가기 따라가기)
++#  FindAll vF9.3  -  보안 PC용 파일 탐색기 (드라이브 색인 + 우선순위 + 범위 설정 + 드라이브 자동 정리 + 탐색기식 폴더 트리 + 바로가기 따라가기)
+ #  전문을 복사해 PowerShell ISE 에 붙여넣고 F5 → 창이 뜹니다.
+ #
++#  [vF9.3 추가]  네칸(NeKan)과 한 몸으로 동작합니다.
++#    - 네칸에서 F4(FindAll 창)를 누르면 이 FindAll 이 별도 창으로 뜹니다 (네칸 파일 안에 이 원본이 들어 있음)
++#    - 결과 오른쪽 클릭 → '네칸에서 위치 열기' : 실행 중인 네칸의 현재 칸이 그 위치로 이동합니다
++#    - FindAll 창은 한 번에 하나만 뜹니다. 이미 떠 있으면 그 창을 앞으로 가져옵니다 (색인 파일을 두 창이 동시에 쓰지 않도록)
++#
+ #  [vF9.2 수정]  탐색기에서 파일 오른쪽 클릭 → 'PowerShell에서 실행'으로 띄워도 뒤의 콘솔 창을 숨깁니다. (전에는 남아 있었고, 닫으면 FindAll도 꺼졌습니다)
+ #
+ #  [vF9.1 추가]  작업 표시줄에서 PowerShell 과 따로 묶이고 전용 아이콘(돋보기)으로 보입니다. 바로 가기로 실행하면 뒤의 파란 콘솔 창은 숨깁니다.
+@@ -3467,6 +3472,62 @@
+ }
+ 
+ # ---------------------------------------------------------------------
++# 8.5 네칸 연동 (요청 파일: %LOCALAPPDATA%\NeKan\link\)
++# ---------------------------------------------------------------------
++function Get-FFLinkDir {
++    if ($global:FFLinkDirOverride) { return [string]$global:FFLinkDirOverride }
++    if (-not $env:LOCALAPPDATA) { return $null }
++    return [IO.Path]::Combine($env:LOCALAPPDATA, 'NeKan', 'link')
++}
++
++function Write-FFLinkFile([string]$Name, [hashtable]$Data) {
++    try {
++        $dir = Get-FFLinkDir
++        if (-not $dir) { return $false }
++        if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
++        $Data.time = [datetime]::UtcNow.ToString('o')
++        $json = $Data | ConvertTo-Json -Compress
++        $target = [IO.Path]::Combine($dir, $Name)
++        $tmp = $target + '.tmp'
++        [IO.File]::WriteAllText($tmp, $json, (New-Object Text.UTF8Encoding($false)))
++        if ([IO.File]::Exists($target)) { [IO.File]::Delete($target) }
++        [IO.File]::Move($tmp, $target)
++        return $true
++    } catch { return $false }
++}
++
++function Read-FFLinkFile([string]$Name) {
++    try {
++        $dir = Get-FFLinkDir
++        if (-not $dir) { return $null }
++        $target = [IO.Path]::Combine($dir, $Name)
++        if (-not [IO.File]::Exists($target)) { return $null }
++        $text = [IO.File]::ReadAllText($target)
++        try { [IO.File]::Delete($target) } catch { }
++        $o = $text | ConvertFrom-Json
++        if (-not $o -or -not $o.time) { return $null }
++        $t = if ($o.time -is [datetime]) { $o.time.ToUniversalTime() } else { [datetime]::Parse([string]$o.time, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime() }
++        if (([datetime]::UtcNow - $t).TotalSeconds -gt 60) { return $null }
++        return $o
++    } catch { return $null }
++}
++
++function Test-FFNeKanRunning {
++    try {
++        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
++        $m = $null
++        if ([Threading.Mutex]::TryOpenExisting("Local\NeKan-$sid", [ref]$m)) { $m.Dispose(); return $true }
++        return $false
++    } catch { return $false }
++}
++
++function Send-FFToNeKan([string]$Path, [bool]$IsDir) {
++    $ok = Write-FFLinkFile 'to-nekan.json' @{ path = $Path; isDir = $IsDir }
++    try { Add-Type -AssemblyName Microsoft.VisualBasic; [void][Microsoft.VisualBasic.Interaction]::AppActivate('네칸 NeKan') } catch { }
++    return $ok
++}
++
++# ---------------------------------------------------------------------
+ # 9. GUI
+ # ---------------------------------------------------------------------
+ function ffgui {
+@@ -3474,12 +3535,24 @@
+         Write-Warning 'STA 모드가 아니어서 창을 열 수 없습니다. Windows PowerShell(파란 창) 또는 ISE 에서 실행하십시오.'
+         return
+     }
++    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
++    # 같은 프로세스에서 앞선 창이 오류로 끝나 잠금이 남았으면 먼저 푼다 (ISE 에서 다시 F5 할 때)
++    if ($global:FFGuiLock) { try { $global:FFGuiLock.Dispose() } catch { }; $global:FFGuiLock = $null }
++    $ffCreated = $false
++    $ffLock = New-Object Threading.Mutex($false, "Local\NeKan.FindAll-$sid", [ref]$ffCreated)
++    if ($ffCreated) { $global:FFGuiLock = $ffLock }
++    if (-not $ffCreated) {
++        $ffLock.Dispose()
++        try { Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::AppActivate('findall vF9') } catch { }
++        Write-Host 'FindAll 창이 이미 열려 있어 그 창을 앞으로 가져왔습니다.' -ForegroundColor Yellow
++        return
++    }
+     Add-Type -AssemblyName System.Windows.Forms
+     Add-Type -AssemblyName System.Drawing
+     [System.Windows.Forms.Application]::EnableVisualStyles()
+ 
+     $F = New-Object Windows.Forms.Form
+-    $F.Text = 'findall vF9.2 - 파일 탐색기'
++    $F.Text = 'findall vF9.3 - 파일 탐색기'
+     $F.Size = New-Object Drawing.Size(1200, 760)
+     $F.StartPosition = 'CenterScreen'
+     $F.MinimumSize = New-Object Drawing.Size(940, 520)
+@@ -4715,26 +4788,52 @@
+         & $addScopeUi $p
+     }
+ 
+-    $lv.Add_DoubleClick($openSel)
++    $openNeKan = {
++        if (-not $lv.SelectedItems.Count) { return }
++        $p = [string]$lv.SelectedItems[0].Tag
++        $isDir = Test-Path -LiteralPath $p -PathType Container
++        if (-not (Send-FFToNeKan $p $isDir)) { $st1.Text = '네칸에 위치를 보내지 못했습니다.' }
++        else { $st1.Text = "네칸에서 위치를 엽니다: $p" }
++    }
++    $openDefault = { if ($global:NKFFLinked -and (Test-FFNeKanRunning)) { & $openNeKan } else { & $openSel } }
++
++    $lv.Add_DoubleClick($openDefault)
+     $lv.Add_KeyDown({
+             param($sender, $e)
+-            if ($e.KeyCode -eq 'Enter') { if ($e.Control) { & $openDir } else { & $openSel } }
++            if ($e.KeyCode -eq 'Enter') { if ($e.Control) { & $openDir } else { & $openDefault } }
+             if ($e.Control -and $e.KeyCode -eq 'C') { & $copyPath }
+         })
+ 
+     $cm = New-Object Windows.Forms.ContextMenuStrip
+     [void]$cm.Items.Add('열기', $null, $openSel)
++    $miNeKan = $cm.Items.Add('네칸에서 위치 열기', $null, $openNeKan)
+     [void]$cm.Items.Add('탐색기에서 위치 열기', $null, $openDir)
+     [void]$cm.Items.Add('경로 복사', $null, $copyPath)
+     [void]$cm.Items.Add('이 폴더에서 다시 검색', $null, $drillIn)
+     [void]$cm.Items.Add('이 폴더를 검색 범위로 저장…', $null, $saveAsScope)
++    $cm.Add_Opening({ $miNeKan.Enabled = (Test-FFNeKanRunning) })
+     $lv.ContextMenuStrip = $cm
+ 
++    # ---- 네칸에서 온 요청 적용 (to-findall.json) ----
++    $applyLink = {
++        $rq = Read-FFLinkFile 'to-findall.json'
++        if (-not $rq) { return }
++        if ($F.WindowState -eq 'Minimized') { $F.WindowState = 'Normal' }
++        $F.TopMost = $true; $F.TopMost = $false
++        $F.Activate()
++        $fd = [string]$rq.folder
++        if ($fd) { try { & $pushPathHistory $fd } catch { } }   # 경로 칸 목록에만 넣고, 경로 칸 자체는 바꾸지 않는다
++        $q = [string]$rq.query
++        if ($q.Trim()) { $txtQ.Text = $q.Trim(); if (-not $S.Busy) { & $doSearch } }
++        $txtQ.Focus(); $txtQ.SelectAll()
++    }
++
+     # ---- 타이머 ----
+     $timer = New-Object Windows.Forms.Timer
+     $timer.Interval = 300
+     $timer.Add_Tick({
+             try {
++                & $applyLink
+                 # 실시간 검색 수집
+                 if ($S.Scan) {
+                     $sc = $S.Scan
+@@ -4813,6 +4912,7 @@
+             }
+             & $ensureIdx
+             & $refreshNodes
++            & $applyLink
+             # vF7: 실행 시 드라이브를 자동 정리했다면 한 번 알린다 (바뀐 것이 없으면 아무것도 띄우지 않음)
+             $dr = @($global:FFRt.DriveReport)
+             if ($dr.Count -gt 0) {
+@@ -4840,10 +4940,12 @@
+     try {
+         $tbDir = Get-FFDataDir
+         $tbIcon = if ($tbDir) { Save-TBIconFile 'FindAll' (Join-Path $tbDir 'FindAll.ico') } else { $null }
+-        [void](Enable-TBTaskbar $F 'NeKan.FindAll' 'FindAll' 'FindAll' $tbIcon $null)
++        [void](Enable-TBTaskbar $F 'NeKan.FindAll' 'FindAll' 'FindAll' $tbIcon $(if ($global:NKFFLinked) { [Environment]::CommandLine } else { $null }))
+     } catch { }
+     [void]$F.ShowDialog()
+     try { $timer.Dispose(); $dirTimer.Dispose(); $F.Dispose() } catch { }
++    try { $ffLock.Dispose() } catch { }
++    $global:FFGuiLock = $null
+ }
+ 
+ # ---------------------------------------------------------------------
+@@ -4868,4 +4970,9 @@
+     Write-Host ''
+ 
+     ffgui
++} else {
++    if ($global:NKFFLinked) {
++        Add-Type -AssemblyName System.Windows.Forms
++        [void][Windows.Forms.MessageBox]::Show('FindAll 검색 엔진을 준비하지 못했습니다. (보안 정책으로 Add-Type 이 막혔을 수 있습니다)', 'FindAll')
++    }
+ }

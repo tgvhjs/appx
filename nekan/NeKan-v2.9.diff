@@ -1,0 +1,2840 @@
+--- NeKan-v2.8.1.ps1
++++ NeKan-v2.9.ps1
+@@ -1,11 +1,11 @@
+ #requires -Version 5.1
+-# 네칸 v2.8.1 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
++# 네칸 v2.9 | 여러 폴더를 한 창에서 살펴보는 Windows 탐색기
+ # -SelfTest 옵션은 설정을 저장하거나 폴더를 조회하지 않고 화면 구성을 점검합니다.
+ #
+ # ──────────────────────────────────────────────────────────────
+ #  이 파일을 받은 분께 · 실행 방법 (설치 과정 없음)
+ # ──────────────────────────────────────────────────────────────
+-#  1. 파일 이름 끝의 .txt를 .ps1로 바꿉니다.  예) NeKan-v2.8.1.txt → NeKan-v2.8.1.ps1
++#  1. 파일 이름 끝의 .txt를 .ps1로 바꿉니다.  예) NeKan-v2.9.txt → NeKan-v2.9.ps1
+ #     확장자가 안 보이면 탐색기 위쪽 '보기' → '표시' → '파일 확장명'을 켭니다.
+ #     (Windows 10은 '보기' 탭의 '파일 확장명' 체크)
+ #  2. 받은 파일을 오른쪽 클릭 → 속성 → 아래쪽 '차단 해제'가 있으면 체크 → 확인
+@@ -14,6 +14,8 @@
+ #  4. 처음 실행하면 빠른 도움말이 뜹니다. 도움말 창의 '바탕 화면 바로 가기'를
+ #     한 번 누르면, 다음부터는 바탕 화면 아이콘으로 실행할 수 있습니다.
+ #  도움말: 실행 뒤 F1 키 또는 위쪽 '도움말' 버튼 (자세한 설명서도 이 파일 안에 들어 있습니다)
++#  FindAll(드라이브 전체 색인 검색)도 이 파일 안에 들어 있습니다. 네칸에서 F4 를 누르면 별도 창으로 뜨고,
++#  색인이 없으면 그 창이 열려 있는 동안 배경에서 만듭니다. (꺼낸 파일: %LOCALAPPDATA%\NeKan\FindAll.ps1)
+ # ──────────────────────────────────────────────────────────────
+ #
+ param([switch]$SelfTest)
+@@ -336,7 +338,7 @@
+         $config = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($settings, $utf8))
+         if ($config.Version -ne 7 -or $config.Scopes -isnot [array]) { throw 'version' }
+     } catch {
+-        return SearchResult $false 'FindAll 범위 설정(scopes6.json)이 없거나 읽을 수 없는 형식입니다.'
++        return SearchResult $false '아직 FindAll 색인이 없습니다. F4(FindAll 창)를 열면 드라이브 색인을 배경에서 만듭니다.'
+     }
+ 
+     $limit = 1000
+@@ -472,7 +474,7 @@
+         }
+     }
+     $summary = "검색 결과 $($rows.Count)건"
+-    if (!$loaded) { $summary = '검색 가능한 색인이 없습니다.' }
++    if (!$loaded) { $summary = '검색 가능한 색인이 없습니다. F4(FindAll 창)를 열어 두면 색인을 만듭니다.' }
+     if ($truncated) { $summary += ' · 처음 1,000건만 표시' }
+     if ($old) { $summary += " · 7일이 지난 색인 $old개" }
+     if ($issues.Count) { $summary += ' · 제외 ' + ($issues -join ', ') }
+@@ -1644,7 +1646,7 @@
+     Initialize-NKShellInfo
+     $script:NKForm = [Windows.Forms.Form]::new()
+     $f = $script:NKForm
+-    $f.Text = '네칸 NeKan 2.8.1'
++    $f.Text = '네칸 NeKan 2.9'
+     $f.Font = [Drawing.Font]::new('맑은 고딕',9)
+     $f.StartPosition = 'CenterScreen'
+     $f.MinimumSize = [Drawing.Size]::new(760,540)
+@@ -1665,7 +1667,7 @@
+     $script:NKWinFind = New-NKControl Button Right 96 28 '윈도우 검색'
+     $script:NKTips.SetToolTip($script:NKLocalFind,'Ctrl+Shift+F  현재 폴더와 하위 폴더에서 직접 찾습니다.')
+     $script:NKTips.SetToolTip($script:NKFind,'Ctrl+F  FindAll 색인에서 찾습니다.')
+-    $script:NKTips.SetToolTip($script:NKFullFind,'F4  FindAll 창을 엽니다.')
++    $script:NKTips.SetToolTip($script:NKFullFind,'F4  FindAll 창을 엽니다. (색인 만들기 · 조건 검색, 별도 창)')
+     $script:NKTips.SetToolTip($script:NKWinFind,'Ctrl+Shift+E  Windows 탐색기에서 검색합니다.')
+     Set-NKSearchMode Search
+     $script:NKLayoutButtons = [object[]]::new(4)
+@@ -2483,8 +2485,9 @@
+ 
+ # 찾기
+ - 하위 검색 (Ctrl+Shift+F) : 위쪽 검색칸에 입력한 말을 현재 폴더와 그 아래 폴더에서 찾습니다
+-- 색인 (Ctrl+F) : FindAll이 만들어 둔 색인에서 빠르게 찾습니다
+-- FindAll 창 (F4) : 조건을 자세히 정해 찾는 별도 검색 창을 엽니다
++- 색인 (Ctrl+F) : FindAll 창이 만들어 둔 색인에서 빠르게 찾습니다
++- FindAll 창 (F4) : 조건을 자세히 정해 찾고 색인도 만드는 별도 창을 엽니다 (네칸 파일 안에 함께 들어 있음)
++- 색인이 아직 없으면 : F4로 FindAll 창을 열어 두면 드라이브 색인을 배경에서 만듭니다. 다 될 때까지 창은 최소화해 두세요
+ - 윈도우 검색 (Ctrl+Shift+E) : Windows 탐색기 검색으로 넘깁니다
+ - 돌아가기 : 검색 결과에서 Esc를 누르면 원래 폴더 목록으로 돌아옵니다
+ 
+@@ -3324,25 +3327,7 @@
+                 if ($process) { $process.Dispose() }
+                 Set-NKNotice 'Windows 탐색기에 현재 폴더 검색을 요청했습니다.'
+             }
+-            Full {
+-                $script:NKPickedPath = ''
+-                $script:NKPickedIsDir = $false
+-                if (!(Get-Command Show-NKFindAll -CommandType Function -ErrorAction SilentlyContinue)) {
+-                    Set-NKNotice 'FindAll 전체 검색 기능이 포함된 네칸을 실행하세요.'
+-                    return
+-                }
+-                $location = ConvertTo-NKPath $Folder
+-                [void](Show-NKFindAll $Query $location)
+-                if (!$script:NKPickedPath) { return }
+-                $path = ConvertTo-NKPath $script:NKPickedPath
+-                if ($script:NKPickedIsDir) {
+-                    Navigate-NK $Index $path
+-                } else {
+-                    $parent = Get-NKParent $path
+-                    if (!$parent) { throw '선택한 파일의 상위 폴더가 없습니다.' }
+-                    Navigate-NK $Index $parent Go $path
+-                }
+-            }
++            Full { Open-NKFindAll $Query (ConvertTo-NKPath $Folder) }
+             default { throw '지원하지 않는 검색 방식입니다.' }
+         }
+     } catch {
+@@ -3350,2594 +3335,126 @@
+     }
+ }
+ 
+-# FindAll.ps1
+-# 사용자 제공 FindAll vF9의 검색 전용 통합본. 호출 중에만 함수와 상태를 유지한다.
+-function Show-NKFindAll {
+-    param([Alias('Query')][string]$NKInitialQuery, [Alias('Folder')][string]$NKInitialFolder)
+-    $script:NKPickedPath = ''
+-    $script:NKPickedIsDir = $false
+-    $ErrorActionPreference = 'Stop'
+-    if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') { throw 'FindAll에는 STA 실행 모드가 필요합니다.' }
+-    if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { throw 'FindAll에는 전체 언어 모드가 필요합니다.' }
+-    $null = & {
+-
+-$NKFFEngineSrc = @'
+-using System;
+-using System.Collections.Generic;
+-using System.Collections.Concurrent;
+-using System.Globalization;
+-using System.IO;
+-using System.IO.Compression;
+-using System.Text;
+-using System.Text.RegularExpressions;
+-using System.Threading;
+-
+-namespace NeKanVF9Engine
+-{
+-    public static class Util
+-    {
+-        public static readonly char Sep = Path.DirectorySeparatorChar;
+-
+-        public static string Join(string dir, string name)
+-        {
+-            if (string.IsNullOrEmpty(dir)) return name;
+-            if (dir[dir.Length - 1] == Sep) return dir + name;
+-            return dir + Sep + name;
+-        }
+-
+-        // true when child equals parent or lies under it (case-insensitive)
+-        public static bool IsUnder(string child, string parent)
+-        {
+-            if (string.IsNullOrEmpty(child) || string.IsNullOrEmpty(parent)) return false;
+-            string c = child.TrimEnd(Sep);
+-            string p = parent.TrimEnd(Sep);
+-            if (string.Equals(c, p, StringComparison.OrdinalIgnoreCase)) return true;
+-            return c.Length > p.Length
+-                && c.StartsWith(p, StringComparison.OrdinalIgnoreCase)
+-                && c[p.Length] == Sep;
+-        }
+-
+-        public static bool IsUnderAny(string child, string[] parents)
+-        {
+-            if (parents == null) return false;
+-            for (int i = 0; i < parents.Length; i++) if (IsUnder(child, parents[i])) return true;
+-            return false;
+-        }
+-
+-        public static bool ExtOk(string name, string[] exts)
+-        {
+-            if (exts == null || exts.Length == 0) return true;
+-            int dot = name.LastIndexOf('.');
+-            string ext = dot >= 0 ? name.Substring(dot) : "";
+-            for (int i = 0; i < exts.Length; i++)
+-                if (string.Equals(ext, exts[i], StringComparison.OrdinalIgnoreCase)) return true;
+-            return false;
+-        }
+-
+-        internal static long ParseLong(string s, int start, int end)
+-        {
+-            long v = 0; bool neg = false; int i = start;
+-            if (i < end && s[i] == '-') { neg = true; i++; }
+-            for (; i < end; i++)
+-            {
+-                char ch = s[i];
+-                if (ch < '0' || ch > '9') throw new FormatException("bad number");
+-                v = v * 10 + (ch - '0');
+-            }
+-            return neg ? -v : v;
+-        }
+-    }
+-
+-    // query syntax: space = AND, "phrase", OR, -exclude
+-    public sealed class Query
+-    {
+-        public string[] Inc = new string[0];
+-        public string[] Exc = new string[0];
+-        public bool Or;
+-
+-        public bool IsEmpty { get { return Inc.Length == 0 && Exc.Length == 0; } }
+-
+-        public bool Test(string s)
+-        {
+-            if (s == null) return false;
+-            StringComparison oic = StringComparison.OrdinalIgnoreCase;
+-            if (Or && Inc.Length > 0)
+-            {
+-                bool hit = false;
+-                for (int i = 0; i < Inc.Length; i++) if (s.IndexOf(Inc[i], oic) >= 0) { hit = true; break; }
+-                if (!hit) return false;
+-            }
+-            else
+-            {
+-                for (int i = 0; i < Inc.Length; i++) if (s.IndexOf(Inc[i], oic) < 0) return false;
+-            }
+-            for (int i = 0; i < Exc.Length; i++) if (s.IndexOf(Exc[i], oic) >= 0) return false;
+-            return true;
+-        }
+-
+-        public string Describe()
+-        {
+-            return "Inc=[" + string.Join("|", Inc) + "] Exc=[" + string.Join("|", Exc) + "] Mode=" + (Or ? "OR" : "AND");
+-        }
+-
+-        public static Query Parse(string text)
+-        {
+-            Query q = new Query();
+-            if (string.IsNullOrEmpty(text)) return q;
+-            List<string> inc = new List<string>();
+-            List<string> exc = new List<string>();
+-            foreach (Match m in Regex.Matches(text, "(-?)\"([^\"]*)\"|(\\S+)"))
+-            {
+-                bool neg = false; string t;
+-                if (m.Groups[2].Success)
+-                {
+-                    t = m.Groups[2].Value;
+-                    neg = m.Groups[1].Value == "-";
+-                }
+-                else
+-                {
+-                    t = m.Groups[3].Value;
+-                    if (t.Length > 1 && t[0] == '-') { neg = true; t = t.Substring(1); }
+-                }
+-                if (t == "OR") { q.Or = true; continue; }
+-                if (t == "AND") continue;
+-                if (t.Length == 0) continue;
+-                if (neg) exc.Add(t); else inc.Add(t);
+-            }
+-            q.Inc = inc.ToArray();
+-            q.Exc = exc.ToArray();
+-            return q;
+-        }
+-    }
+-
+-    public sealed class Hit
+-    {
+-        public string Type { get; set; }
+-        public string Name { get; set; }
+-        public double? SizeKB { get; set; }
+-        public DateTime? Modified { get; set; }
+-        public string Path { get; set; }
+-
+-        public Hit() { }
+-        public Hit(string type, string name, double? kb, long ticks, string path)
+-        {
+-            Type = type; Name = name; SizeKB = kb; Path = path;
+-            if (ticks > 0) Modified = new DateTime(ticks); else Modified = null;
+-        }
+-    }
+-
+-    public sealed class IndexMeta
+-    {
+-        public string Root;
+-        public long BuiltUtcTicks;
+-        public long Items, Dirs, Files, Skipped;
+-        public double Seconds;
+-
+-        public DateTime BuiltLocal { get { return new DateTime(BuiltUtcTicks, DateTimeKind.Utc).ToLocalTime(); } }
+-        public double AgeHours { get { return (DateTime.UtcNow - new DateTime(BuiltUtcTicks, DateTimeKind.Utc)).TotalHours; } }
+-
+-        public static IndexMeta Read(string file)
+-        {
+-            if (string.IsNullOrEmpty(file) || !File.Exists(file)) return null;
+-            try
+-            {
+-                IndexMeta m = new IndexMeta();
+-                foreach (string ln in File.ReadAllLines(file, Encoding.UTF8))
+-                {
+-                    int eq = ln.IndexOf('=');
+-                    if (eq <= 0) continue;
+-                    string k = ln.Substring(0, eq);
+-                    string v = ln.Substring(eq + 1);
+-                    CultureInfo ci = CultureInfo.InvariantCulture;
+-                    switch (k)
+-                    {
+-                        case "Root": m.Root = v; break;
+-                        case "Built": m.BuiltUtcTicks = long.Parse(v, ci); break;
+-                        case "Items": m.Items = long.Parse(v, ci); break;
+-                        case "Dirs": m.Dirs = long.Parse(v, ci); break;
+-                        case "Files": m.Files = long.Parse(v, ci); break;
+-                        case "Skipped": m.Skipped = long.Parse(v, ci); break;
+-                        case "Seconds": m.Seconds = double.Parse(v, ci); break;
+-                    }
+-                }
+-                if (m.Root == null || m.BuiltUtcTicks <= 0) return null;
+-                return m;
+-            }
+-            catch (Exception) { return null; }
+-        }
+-
+-    }
+-
+-    public sealed class ScanJob
+-    {
+-        public string Tag;
+-        public string[] Roots = new string[0];
+-        public string[] ExcludeNames = new string[0];
+-        public string[] ExcludePrefixes = new string[0];
+-        public string[] SkipReparseUnder = new string[0];
+-        public int Threads = 8;
+-        public int MaxDepth = 128;
+-        public bool LowPriority;
+-        public Query Q = new Query();
+-        public Query PQ = new Query();
+-        public string[] Exts = new string[0];
+-        public string[] Patterns = new string[] { "*" };
+-        public bool WantFile = true;
+-        public bool WantDir = true;
+-        public int Max;
+-        public long CutTicks;
+-
+-        public long DirsDone, DirsFound, Files, Items, Skipped, Found;
+-        public volatile string Current = "";
+-        public volatile bool Stop;
+-        public volatile bool Done;
+-        public volatile bool Completed;
+-        public volatile bool MaxReached;
+-        public volatile string Error;
+-        public readonly ConcurrentQueue<Hit> Results = new ConcurrentQueue<Hit>();
+-        public DateTime StartedUtc;
+-        public DateTime EndedUtc;
+-
+-        readonly object sync = new object();
+-        readonly Queue<Work> queue = new Queue<Work>();
+-        int active;
+-        Dictionary<string, bool> exNames;
+-
+-        struct Work
+-        {
+-            public string Path; public int Id; public int Depth;
+-            public Work(string p, int id, int d) { Path = p; Id = id; Depth = d; }
+-        }
+-
+-
+-        public double Seconds
+-        {
+-            get { DateTime e = Done ? EndedUtc : DateTime.UtcNow; return StartedUtc == DateTime.MinValue ? 0 : (e - StartedUtc).TotalSeconds; }
+-        }
+-
+-        // server-side wildcard patterns for live search (AND: longest term, OR: all terms, >4 -> *)
+-        public static string[] MakePatterns(Query q, string[] exts)
+-        {
+-            if (q == null || q.Inc.Length == 0) return new string[] { "*" };
+-            List<string> seeds = new List<string>();
+-            if (q.Or) seeds.AddRange(q.Inc);
+-            else
+-            {
+-                string best = q.Inc[0];
+-                for (int i = 1; i < q.Inc.Length; i++) if (q.Inc[i].Length > best.Length) best = q.Inc[i];
+-                seeds.Add(best);
+-            }
+-            List<string> pats = new List<string>();
+-            foreach (string k in seeds)
+-            {
+-                if (k.IndexOf('*') >= 0 || k.IndexOf('?') >= 0) return new string[] { "*" };
+-                if (exts != null && exts.Length > 0) { foreach (string e in exts) pats.Add("*" + k + "*" + e); }
+-                else pats.Add("*" + k + "*");
+-            }
+-            if (pats.Count > 4) return new string[] { "*" };
+-            return pats.ToArray();
+-        }
+-
+-        public void Start()
+-        {
+-            StartedUtc = DateTime.UtcNow;
+-            if (Q == null) Q = new Query();
+-            if (PQ == null) PQ = new Query();
+-            if (Exts == null) Exts = new string[0];
+-            if (Patterns == null || Patterns.Length == 0) Patterns = new string[] { "*" };
+-            if (ExcludePrefixes == null) ExcludePrefixes = new string[0];
+-            if (SkipReparseUnder == null) SkipReparseUnder = new string[0];
+-            exNames = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+-            if (ExcludeNames != null) foreach (string n in ExcludeNames) if (!string.IsNullOrEmpty(n)) exNames[n.Trim()] = true;
+-            Thread t = new Thread(Run);
+-            t.IsBackground = true;
+-            t.Start();
+-        }
+-
+-        public bool Wait(int ms)
+-        {
+-            DateTime until = DateTime.UtcNow.AddMilliseconds(ms);
+-            while (!Done)
+-            {
+-                if (ms >= 0 && DateTime.UtcNow > until) return false;
+-                Thread.Sleep(20);
+-            }
+-            return true;
+-        }
+-
+-        void Run()
+-        {
+-            try
+-            {
+-                int roots = 0;
+-                foreach (string r0 in Roots)
+-                {
+-                    if (string.IsNullOrEmpty(r0)) continue;
+-                    string r = r0;
+-                    bool ok = false;
+-                    try { ok = Directory.Exists(r); } catch (Exception) { ok = false; }
+-                    if (!ok) { Interlocked.Increment(ref Skipped); continue; }
+-                    queue.Enqueue(new Work(r, 0, 0));
+-                    Interlocked.Increment(ref DirsFound);
+-                    roots++;
+-                }
+-                if (roots == 0) Error = "NO_ROOT";
+-                else
+-                {
+-                    int n = Math.Max(1, Math.Min(64, Threads));
+-                    Thread[] ts = new Thread[n];
+-                    for (int i = 0; i < n; i++)
+-                    {
+-                        ts[i] = new Thread(Worker);
+-                        ts[i].IsBackground = true;
+-                        if (LowPriority) ts[i].Priority = ThreadPriority.BelowNormal;
+-                        ts[i].Start();
+-                    }
+-                    for (int i = 0; i < n; i++) ts[i].Join();
+-                }
+-                    Completed = Error == null && (!Stop || MaxReached);
+-            }
+-            catch (Exception ex)
+-            {
+-                Error = ex.GetType().Name + ": " + ex.Message;
+-            }
+-            finally
+-            {
+-                EndedUtc = DateTime.UtcNow;
+-                Done = true;
+-            }
+-        }
+-
+-        void Enqueue(Work w)
+-        {
+-            lock (sync) { queue.Enqueue(w); Monitor.Pulse(sync); }
+-            Interlocked.Increment(ref DirsFound);
+-        }
+-
+-        void Worker()
+-        {
+-                while (true)
+-                {
+-                    Work w = new Work();
+-                    bool got = false;
+-                    lock (sync)
+-                    {
+-                        while (true)
+-                        {
+-                            if (Stop) break;
+-                            if (queue.Count > 0) { w = queue.Dequeue(); active++; got = true; break; }
+-                            if (active == 0) break;
+-                            Monitor.Wait(sync, 100);
+-                        }
+-                        if (!got) Monitor.PulseAll(sync);
+-                    }
+-                    if (!got) break;
+-                    try { Process(w); }
+-                    catch (Exception) { Interlocked.Increment(ref Skipped); }
+-                    finally
+-                    {
+-                        lock (sync)
+-                        {
+-                            active--;
+-                            DirsDone++;
+-                            if (active == 0 && queue.Count == 0) Monitor.PulseAll(sync);
+-                        }
+-                    }
+-                }
+-        }
+-
+-        static long TicksOf(FileSystemInfo f)
+-        {
+-            try { return f.LastWriteTime.Ticks; } catch (Exception) { return 0; }
+-        }
+-
+-        bool Excluded(DirectoryInfo sd)
+-        {
+-            if (exNames.ContainsKey(sd.Name)) return true;
+-            string full = sd.FullName;
+-            if (ExcludePrefixes.Length > 0 && Util.IsUnderAny(full, ExcludePrefixes)) return true;
+-            if (SkipReparseUnder.Length > 0)
+-            {
+-                bool rp = false;
+-                try { rp = (sd.Attributes & FileAttributes.ReparsePoint) != 0; } catch (Exception) { rp = false; }
+-                if (rp && Util.IsUnderAny(full, SkipReparseUnder)) return true;
+-            }
+-            return false;
+-        }
+-
+-        void AddHit(Hit h)
+-        {
+-            Results.Enqueue(h);
+-            long f = Interlocked.Increment(ref Found);
+-            if (Max > 0 && f >= Max) { MaxReached = true; Stop = true; }
+-        }
+-
+-        void Process(Work w)
+-        {
+-            Current = w.Path;
+-            DirectoryInfo di = new DirectoryInfo(w.Path);
+-            // live search: path condition is judged once per folder; subfolders are walked regardless
+-            bool pathOk = PQ.IsEmpty || PQ.Test(w.Path);
+-            foreach (DirectoryInfo sd in di.EnumerateDirectories())
+-            {
+-                if (Stop) return;
+-                if (Excluded(sd)) continue;
+-                if (pathOk && WantDir && Q.Test(sd.Name))
+-                {
+-                    long tk = TicksOf(sd);
+-                    if (CutTicks <= 0 || tk >= CutTicks) AddHit(new Hit("DIR", sd.Name, null, tk, sd.FullName));
+-                }
+-                if (w.Depth < MaxDepth) Enqueue(new Work(sd.FullName, 0, w.Depth + 1));
+-            }
+-            if (!WantFile || !pathOk) return;
+-            Dictionary<string, bool> seen = Patterns.Length > 1 ? new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase) : null;
+-            foreach (string pat in Patterns)
+-            {
+-                if (Stop) return;
+-                try
+-                {
+-                    foreach (FileInfo f in di.EnumerateFiles(pat))
+-                    {
+-                        if (Stop) return;
+-                        if (seen != null) { if (seen.ContainsKey(f.Name)) continue; seen[f.Name] = true; }
+-                        if (!Q.Test(f.Name)) continue;
+-                        if (!Util.ExtOk(f.Name, Exts)) continue;
+-                        long tk = TicksOf(f);
+-                        if (CutTicks > 0 && tk < CutTicks) continue;
+-                        long len = 0;
+-                        try { len = f.Length; } catch (Exception) { }
+-                        AddHit(new Hit("FILE", f.Name, Math.Round(len / 1024.0, 1), tk, f.FullName));
+-                    }
+-                }
+-                catch (Exception) { Interlocked.Increment(ref Skipped); }
+-            }
+-        }
+-    }
+-
+-    // in-memory index: folder path table + item arrays
+-    public sealed class FFIndex
+-    {
+-        public string Root;
+-        public string[] DirPath;
+-        public string[] Names;
+-        public int[] Parent;
+-        public long[] Ticks;
+-        public long[] Sizes;   // -1 = folder
+-        public int Count;
+-        public int DirCount;
+-
+-        static readonly char[] InvalidName = new char[] { '\\', '/', ':', '\0' };
+-        public static FFIndex Load(string file)
+-        {
+-            List<string> names = new List<string>(1 << 16);
+-            List<int> parent = new List<int>(1 << 16);
+-            List<long> ticks = new List<long>(1 << 16);
+-            List<long> sizes = new List<long>(1 << 16);
+-            List<int> dParent = new List<int>(1 << 12);
+-            List<string> dName = new List<string>(1 << 12);
+-            string root = null;
+-            using (FileStream fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16))
+-            using (GZipStream gz = new GZipStream(fs, CompressionMode.Decompress))
+-            using (StreamReader sr = new StreamReader(gz, new UTF8Encoding(false), false, 1 << 16))
+-            {
+-                string ln = sr.ReadLine();
+-                if (ln == null || !ln.StartsWith("#FF6")) throw new InvalidDataException("BAD_HEADER");
+-                while ((ln = sr.ReadLine()) != null)
+-                {
+-                    if (ln.Length < 9) continue;
+-                    char kind = ln[0];
+-                    int a = ln.IndexOf('\t', 2); if (a < 0) continue;
+-                    int b = ln.IndexOf('\t', a + 1); if (b < 0) continue;
+-                    int c = ln.IndexOf('\t', b + 1); if (c < 0) continue;
+-                    if (kind == 'D')
+-                    {
+-                        int id = (int)Util.ParseLong(ln, 2, a);
+-                        int par = (int)Util.ParseLong(ln, a + 1, b);
+-                        long tk = Util.ParseLong(ln, b + 1, c);
+-                        string nm = ln.Substring(c + 1);
+-                        if (id < 0 || id > 16000000 || (id != 0 && (nm.Length == 0 || nm == "." || nm == ".." || nm.IndexOfAny(InvalidName) >= 0))) throw new InvalidDataException("BAD_DIRECTORY");
+-                        while (dParent.Count <= id) { dParent.Add(-2); dName.Add(null); }
+-                        dParent[id] = par;
+-                        dName[id] = nm;
+-                        if (id == 0) { root = nm; continue; }
+-                        names.Add(nm); parent.Add(par); ticks.Add(tk); sizes.Add(-1);
+-                    }
+-                    else if (kind == 'F')
+-                    {
+-                        // F \t parent \t ticks \t size \t name
+-                        int par = (int)Util.ParseLong(ln, 2, a);
+-                        long tk = Util.ParseLong(ln, a + 1, b);
+-                        long sz = Util.ParseLong(ln, b + 1, c);
+-                        string nm = ln.Substring(c + 1);
+-                        if (nm.Length == 0 || nm == "." || nm == ".." || nm.IndexOfAny(InvalidName) >= 0) throw new InvalidDataException("BAD_NAME");
+-                        names.Add(nm); parent.Add(par); ticks.Add(tk); sizes.Add(sz < 0 ? 0 : sz);
+-                    }
+-                }
+-            }
+-            if (root == null) throw new InvalidDataException("NO_ROOT");
+-            string[] dp = new string[dParent.Count];
+-            dp[0] = root;
+-            for (int i = 1; i < dp.Length; i++)
+-            {
+-                int p = dParent[i];
+-                if (p >= 0 && p < i && dp[p] != null && dName[i] != null) dp[i] = Util.Join(dp[p], dName[i]);
+-            }
+-            FFIndex ix = new FFIndex();
+-            ix.Root = root;
+-            ix.DirPath = dp;
+-            ix.DirCount = dp.Length;
+-            ix.Names = names.ToArray();
+-            ix.Parent = parent.ToArray();
+-            ix.Ticks = ticks.ToArray();
+-            ix.Sizes = sizes.ToArray();
+-            ix.Count = ix.Names.Length;
+-            return ix;
+-        }
+-
+-        // prefix: limit to items under this path (null/empty = all). pq: condition on the containing folder path
+-        public int Search(string prefix, Query q, Query pq, string[] exts, bool wantFile, bool wantDir, int max, long cutTicks, List<Hit> output)
+-        {
+-            if (string.IsNullOrEmpty(prefix)) prefix = null;
+-            if (q == null) q = new Query();
+-            bool usePq = pq != null && !pq.IsEmpty;
+-            bool[] ok = new bool[DirCount];
+-            bool any = false;
+-            for (int d = 0; d < DirCount; d++)
+-            {
+-                string p = DirPath[d];
+-                if (p == null) continue;
+-                if (prefix != null && !Util.IsUnder(p, prefix)) continue;
+-                if (usePq && !pq.Test(p)) continue;
+-                ok[d] = true; any = true;
+-            }
+-            if (!any) return 0;
+-            int added = 0;
+-            for (int i = 0; i < Count; i++)
+-            {
+-                if (max > 0 && output.Count >= max) break;
+-                int par = Parent[i];
+-                if (par < 0 || par >= DirCount || !ok[par]) continue;
+-                bool isDir = Sizes[i] < 0;
+-                if (isDir ? !wantDir : !wantFile) continue;
+-                if (cutTicks > 0 && Ticks[i] < cutTicks) continue;
+-                string nm = Names[i];
+-                if (!q.Test(nm)) continue;
+-                if (!isDir && !Util.ExtOk(nm, exts)) continue;
+-                double? kb = null;
+-                if (!isDir) kb = Math.Round(Sizes[i] / 1024.0, 1);
+-                output.Add(new Hit(isDir ? "DIR" : "FILE", nm, kb, Ticks[i], Util.Join(DirPath[par], nm)));
+-                added++;
+-            }
+-            return added;
+-        }
+-
+-        // number of items under prefix
+-        public int CountUnder(string prefix)
+-        {
+-            if (string.IsNullOrEmpty(prefix)) return Count;
+-            bool[] ok = new bool[DirCount];
+-            for (int d = 0; d < DirCount; d++) if (DirPath[d] != null && Util.IsUnder(DirPath[d], prefix)) ok[d] = true;
+-            int n = 0;
+-            for (int i = 0; i < Count; i++) { int p = Parent[i]; if (p >= 0 && p < DirCount && ok[p]) n++; }
+-            return n;
+-        }
+-    }
+-
+-    // background index loader
+-    public sealed class IndexLoad
+-    {
+-        public string FilePath;
+-        public string Tag;
+-        public volatile bool Done;
+-        public FFIndex Result;
+-        public volatile string Error;
+-
+-        public static IndexLoad Begin(string file, string tag)
+-        {
+-            IndexLoad l = new IndexLoad();
+-            l.FilePath = file;
+-            l.Tag = tag;
+-            Thread t = new Thread(l.Run);
+-            t.IsBackground = true;
+-            t.Priority = ThreadPriority.BelowNormal;
+-            t.Start();
+-            return l;
+-        }
+-
+-        void Run()
+-        {
+-            try { Result = FFIndex.Load(FilePath); }
+-            catch (Exception ex) { Error = ex.GetType().Name + ": " + ex.Message; }
+-            finally { Done = true; }
+-        }
+-    }
++# FindAllLink.ps1
++# <<NKFindAllSource>>
++$script:NKLinkCheckAt = [datetime]::MinValue
++$script:NKFindAllStartedAt = $null
++$script:NKLinkDirOverride = $null
++# FindAll 원본을 %LOCALAPPDATA%\NeKan\FindAll.ps1 로 꺼내 별도 PowerShell 창으로 띄우고, link 폴더의 작은 JSON 파일로 요청을 주고받는다.
++function Get-NKFindAllText {
++    $src = Get-Variable -Name NKFindAllSource -Scope Script -ValueOnly -ErrorAction SilentlyContinue
++    if ([string]::IsNullOrEmpty($src)) { throw '이 네칸 파일에는 FindAll 원본이 들어 있지 않습니다.' }
++    $lines = foreach ($line in ($src -split "\r?\n")) { if ($line.StartsWith('~')) { $line.Substring(1) } else { $line } }
++    return (@($lines) -join "`r`n") + "`r`n"
++}
++
++function Get-NKLinkDir {
++    if ($script:NKLinkDirOverride) { return [string]$script:NKLinkDirOverride }
++    return [IO.Path]::Combine([Environment]::GetFolderPath('LocalApplicationData'),'NeKan','link')
++}
++
++function Write-NKLinkFile([string]$Name,[hashtable]$Data) {
++    $dir = Get-NKLinkDir
++    if (![IO.Directory]::Exists($dir)) { [void][IO.Directory]::CreateDirectory($dir) }
++    $Data.time = [datetime]::UtcNow.ToString('o')
++    $json = $Data | ConvertTo-Json -Compress
++    $target = [IO.Path]::Combine($dir,$Name)
++    $tmp = $target + '.tmp'
++    [IO.File]::WriteAllText($tmp,$json,[Text.UTF8Encoding]::new($false))
++    if ([IO.File]::Exists($target)) { [IO.File]::Delete($target) }
++    [IO.File]::Move($tmp,$target)
+ }
+-'@
+ 
+-function Initialize-FFEngine {
+-    if ('NeKanVF9Engine.ScanJob' -as [type]) { return $true }
++function Read-NKLinkFile([string]$Name) {
+     try {
+-        Add-Type -TypeDefinition $NKFFEngineSrc -Language CSharp -ErrorAction Stop
+-        return $true
+-    }
+-    catch {
+-        Write-Warning ('검색 엔진(C#) 준비에 실패했습니다: ' + $_.Exception.Message)
+-        return $false
+-    }
++        $target = [IO.Path]::Combine((Get-NKLinkDir),$Name)
++        if (![IO.File]::Exists($target)) { return $null }
++        $text = [IO.File]::ReadAllText($target)
++        try { [IO.File]::Delete($target) } catch { }
++        $o = $text | ConvertFrom-Json
++        if (!$o -or !$o.time) { return $null }
++        $t = if ($o.time -is [datetime]) { $o.time.ToUniversalTime() } else { [datetime]::Parse([string]$o.time, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime() }
++        if (([datetime]::UtcNow - $t).TotalSeconds -gt 60) { return $null }
++        return $o
++    } catch { return $null }
+ }
+ 
+-# ---------------------------------------------------------------------
+-# 0-1. 트리 도우미 (C#, vF8~): 폴더 한 단계의 하위 폴더와 바로가기(.lnk)를 배경 스레드에서 읽고, 탐색기와 같은 순서로 정렬한다.
+-#      vF9: 바로가기가 가리키는 실제 폴더를 읽는다 (WScript.Shell → Shell.Application 순, 설치 불필요).
+-#      검색 엔진과 따로 컴파일하므로 엔진 코드는 vF6 그대로다.
+-# ---------------------------------------------------------------------
+-$NKFFTreeSrc = @'
+-using System;
+-using System.Collections.Generic;
+-using System.IO;
+-using System.Reflection;
+-using System.Runtime.InteropServices;
+-using System.Threading;
+-
+-namespace NeKanVF9Tree
+-{
+-    // one shortcut: Kind 1 = folder, 2 = file, 3 = target missing / unreachable, 0 = no file-system target
+-    public sealed class LinkItem
+-    {
+-        public string Name;     // file name without ".lnk"
+-        public string File;     // full path of the .lnk
+-        public string Target;   // resolved target ("" if none)
+-        public int Kind;
+-        public long Ticks;      // .lnk write time when resolved
+-    }
+-
+-    public sealed class DirList
+-    {
+-        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+-        static extern int StrCmpLogicalW(string a, string b);
+-
+-        static bool _logical = true;
+-
+-        // explorer-style ordering (2 before 10); falls back to culture compare
+-        public static int Compare(string a, string b)
+-        {
+-            if (a == null) a = "";
+-            if (b == null) b = "";
+-            if (_logical)
+-            {
+-                try { return StrCmpLogicalW(a, b); }
+-                catch { _logical = false; }
+-            }
+-            return string.Compare(a, b, StringComparison.CurrentCultureIgnoreCase);
+-        }
+-
+-        // every file-system call goes through here (kept as one place on purpose)
+-        static string Fs(string p) { return p; }
+-
+-        // ------------------------------------------------------------ shortcuts
+-        static readonly object _lock = new object();
+-        static readonly Dictionary<string, LinkItem> _lnk = new Dictionary<string, LinkItem>(StringComparer.OrdinalIgnoreCase);
+-        static readonly Dictionary<string, long> _dirTicks = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+-        static readonly Dictionary<string, LinkItem[]> _dirLinks = new Dictionary<string, LinkItem[]>(StringComparer.OrdinalIgnoreCase);
+-        static readonly Dictionary<string, long> _dirSeen = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+-        public static string LastError = "";
+-        public static void ClearCache() { lock (_lock) { _lnk.Clear(); _dirTicks.Clear(); _dirLinks.Clear(); _dirSeen.Clear(); LastError = ""; } }
+-
+-        static object Call(object o, string name, BindingFlags how, params object[] args)
+-        {
+-            return o.GetType().InvokeMember(name, how, null, o, args);
+-        }
+-
+-        static void Free(object o)
+-        {
+-            try { if (o != null && Marshal.IsComObject(o)) Marshal.ReleaseComObject(o); } catch { }
+-        }
+-
+-        static string ViaWsh(string lnk)
+-        {
+-            object sh = null, sc = null;
+-            try
+-            {
+-                Type t = Type.GetTypeFromProgID("WScript.Shell");
+-                if (t == null) return null;
+-                sh = Activator.CreateInstance(t);
+-                sc = Call(sh, "CreateShortcut", BindingFlags.InvokeMethod, lnk);
+-                return Call(sc, "TargetPath", BindingFlags.GetProperty) as string;
+-            }
+-            catch (Exception ex) { LastError = "WScript.Shell: " + ex.Message; return null; }
+-            finally { Free(sc); Free(sh); }
+-        }
+-
+-        static string ViaShell(string lnk)
+-        {
+-            object sh = null, fo = null, it = null, ln = null;
+-            try
+-            {
+-                Type t = Type.GetTypeFromProgID("Shell.Application");
+-                if (t == null) return null;
+-                sh = Activator.CreateInstance(t);
+-                fo = Call(sh, "NameSpace", BindingFlags.InvokeMethod, System.IO.Path.GetDirectoryName(lnk));
+-                if (fo == null) return null;
+-                it = Call(fo, "ParseName", BindingFlags.InvokeMethod, System.IO.Path.GetFileName(lnk));
+-                if (it == null) return null;
+-                ln = Call(it, "GetLink", BindingFlags.GetProperty);
+-                if (ln == null) return null;
+-                return Call(ln, "Path", BindingFlags.GetProperty) as string;
+-            }
+-            catch (Exception ex) { LastError = "Shell.Application: " + ex.Message; return null; }
+-            finally { Free(ln); Free(it); Free(fo); Free(sh); }
+-        }
+-
+-        static string Target(string lnk)
+-        {
+-            string t = ViaWsh(lnk);
+-            if (string.IsNullOrEmpty(t)) t = ViaShell(lnk);
+-            return t == null ? "" : t.Trim();
+-        }
+-
+-        static int KindOf(string target)
+-        {
+-            if (string.IsNullOrEmpty(target)) return 0;
+-            try
+-            {
+-                if (Directory.Exists(Fs(target))) return 1;
+-                if (File.Exists(Fs(target))) return 2;
+-            }
+-            catch { }
+-            return 3;
+-        }
+-
+-        // "...\이름.lnk" -> "이름"
+-        static string BaseName(string lnk)
+-        {
+-            int k = Math.Max(lnk.LastIndexOf('\\'), lnk.LastIndexOf('/'));
+-            string nm = k >= 0 ? lnk.Substring(k + 1) : lnk;
+-            if (nm.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) nm = nm.Substring(0, nm.Length - 4);
+-            return nm;
+-        }
+-
+-        // One .lnk, cached by its write time. Kind is re-checked only when the .lnk changes or force is set.
+-        public static LinkItem Resolve(string lnk, bool force)
+-        {
+-            long ticks = 0;
+-            try { ticks = File.GetLastWriteTimeUtc(Fs(lnk)).Ticks; } catch { }
+-            LinkItem c;
+-            lock (_lock) { _lnk.TryGetValue(lnk, out c); }
+-            if (c != null && !force && c.Ticks == ticks) return c;
+-            LinkItem r = new LinkItem();
+-            r.File = lnk;
+-            r.Name = BaseName(lnk);
+-            r.Ticks = ticks;
+-            r.Target = (c != null && !force && c.Ticks == ticks) ? c.Target : Target(lnk);
+-            r.Kind = KindOf(r.Target);
+-            lock (_lock) { _lnk[lnk] = r; }
+-            return r;
+-        }
+-
+-        // Shortcuts directly inside a folder, cached by the folder's write time (adding or removing a .lnk changes it).
+-        public static LinkItem[] Links(string folder, bool force)
+-        {
+-            if (string.IsNullOrEmpty(folder)) return new LinkItem[0];
+-            long ticks = -1;
+-            try { ticks = Directory.GetLastWriteTimeUtc(Fs(folder)).Ticks; } catch { return new LinkItem[0]; }
+-            LinkItem[] hit = null;
+-            long seen = 0;
+-            lock (_lock)
+-            {
+-                long t0;
+-                if (!force && _dirTicks.TryGetValue(folder, out t0) && t0 == ticks)
+-                {
+-                    _dirLinks.TryGetValue(folder, out hit);
+-                    _dirSeen.TryGetValue(folder, out seen);
+-                }
+-            }
+-            if (hit != null)
+-            {
+-                // a target that was unreachable is looked at again after a minute (e.g. the server came back)
+-                if (DateTime.UtcNow.Ticks - seen > TimeSpan.TicksPerMinute)
+-                {
+-                    foreach (LinkItem li in hit) { if (li.Kind == 3) li.Kind = KindOf(li.Target); }
+-                    lock (_lock) { _dirSeen[folder] = DateTime.UtcNow.Ticks; }
+-                }
+-                return hit;
+-            }
+-            List<LinkItem> list = new List<LinkItem>();
+-            try
+-            {
+-                foreach (string f in Directory.EnumerateFiles(Fs(folder), "*.lnk"))
+-                {
+-                    string nm = System.IO.Path.GetFileName(f);
+-                    if (!nm.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) continue;   // "*.lnk" also matches ".lnkx"
+-                    string full = folder.EndsWith("\\") ? folder + nm : folder + "\\" + nm;
+-                    list.Add(Resolve(full, force));
+-                }
+-            }
+-            catch (Exception ex) { LastError = ex.GetType().Name + ": " + ex.Message; }
+-            list.Sort(delegate (LinkItem x, LinkItem y) { return Compare(x.Name, y.Name); });
+-            LinkItem[] arr = list.ToArray();
+-            lock (_lock) { _dirTicks[folder] = ticks; _dirLinks[folder] = arr; _dirSeen[folder] = DateTime.UtcNow.Ticks; }
+-            return arr;
+-        }
+-
+-        // Targets of the folder shortcuts directly inside a folder (what a search of that folder also covers).
+-        public static string[] FolderTargets(string folder)
+-        {
+-            List<string> o = new List<string>();
+-            foreach (LinkItem li in Links(folder, false))
+-            {
+-                if (li.Kind == 1 && !o.Contains(li.Target)) o.Add(li.Target);
+-            }
+-            return o.ToArray();
+-        }
+-
+-        public static void Forget(string folder)
+-        {
+-            lock (_lock) { _dirTicks.Remove(folder); _dirLinks.Remove(folder); _dirSeen.Remove(folder); }
+-        }
+-
+-        // ------------------------------------------------------------ one folder listing (background)
+-        public string Path;
+-        public string[] Skip = new string[0];
+-        public bool Force;
+-        public string[] Dirs = new string[0];
+-        public LinkItem[] LinkList = new LinkItem[0];
+-        public volatile bool Done;
+-        public volatile string Error;
+-        Thread _t;
+-
+-        public static DirList Begin(string path, string[] skip, bool force)
+-        {
+-            DirList l = new DirList();
+-            l.Path = path;
+-            l.Force = force;
+-            if (skip != null) l.Skip = skip;
+-            l._t = new Thread(l.Run);
+-            l._t.IsBackground = true;
+-            try { l._t.SetApartmentState(ApartmentState.STA); } catch { }   // shell COM objects want STA
+-            l._t.Start();
+-            return l;
+-        }
+-
+-        public bool Wait(int ms)
+-        {
+-            if (Done) return true;
+-            try { return _t.Join(ms) || Done; }
+-            catch { return Done; }
+-        }
+-
+-        void Run()
+-        {
+-            try
+-            {
+-                List<string> list = new List<string>();
+-                DirectoryInfo di = new DirectoryInfo(Fs(Path));
+-                foreach (DirectoryInfo d in di.EnumerateDirectories())
+-                {
+-                    string nm = d.Name;
+-                    bool skip = false;
+-                    for (int i = 0; i < Skip.Length; i++)
+-                    {
+-                        if (string.Equals(nm, Skip[i], StringComparison.OrdinalIgnoreCase)) { skip = true; break; }
+-                    }
+-                    if (skip) continue;
+-                    FileAttributes a = d.Attributes;
+-                    if ((a & FileAttributes.Hidden) != 0 && (a & FileAttributes.System) != 0) continue;
+-                    list.Add(nm);
+-                }
+-                list.Sort(Compare);
+-                Dirs = list.ToArray();
+-                // shortcuts: folders and broken ones are shown, shortcuts to files are not
+-                List<LinkItem> ls = new List<LinkItem>();
+-                foreach (LinkItem li in Links(Path, Force)) { if (li.Kind == 1 || li.Kind == 3) ls.Add(li); }
+-                LinkList = ls.ToArray();
+-            }
+-            catch (Exception ex) { Error = ex.GetType().Name + ": " + ex.Message; }
+-            finally { Done = true; }
+-        }
+-    }
++function Export-NKFindAll([string]$Dir) {
++    if (!$Dir) { $Dir = [IO.Path]::Combine([Environment]::GetFolderPath('LocalApplicationData'),'NeKan') }
++    if (![IO.Directory]::Exists($Dir)) { [void][IO.Directory]::CreateDirectory($Dir) }
++    $path = [IO.Path]::Combine($Dir,'FindAll.ps1')
++    $text = Get-NKFindAllText
++    $same = $false
++    if ([IO.File]::Exists($path)) { try { $same = [IO.File]::ReadAllText($path) -ceq $text } catch { } }
++    if (!$same) { [IO.File]::WriteAllText($path,$text,[Text.UTF8Encoding]::new($true)) }
++    return $path
+ }
+-'@
+ 
+-function Initialize-FFTreeHelper {
+-    if ('NeKanVF9Tree.DirList' -as [type]) { return $true }
++function Test-NKFindAllRunning {
+     try {
+-        Add-Type -TypeDefinition $NKFFTreeSrc -Language CSharp -ErrorAction Stop
+-        return $true
+-    }
+-    catch {
+-        Write-Warning ('트리 도우미(C#) 준비에 실패해, 폴더를 펼칠 때 그 자리에서 읽습니다 (바로가기 따라가기도 꺼짐): ' + $_.Exception.Message)
++        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
++        $m = $null
++        if ([Threading.Mutex]::TryOpenExisting("Local\NeKan.FindAll-$sid",[ref]$m)) { $m.Dispose(); return $true }
+         return $false
+-    }
+-}
+-
+-# vF9: 드라이브 루트(W:\) 또는 공유 루트(\\서버\공유)인가 — 이런 곳의 바로가기는 따라가지 않는다
+-function Test-FFRootPath {
+-    param([string]$p)
+-    $r = Get-FFRootForm $p
+-    if ($r -match '^[A-Za-z]:\\?$') { return $true }
+-    if ($r -match '^\\\\[^\\]+\\[^\\]+\\?$') { return $true }
+-    return $false
+-}
+-
+-# vF9: 검색 대상(범위 Id 또는 폴더 경로) 목록에, 각 폴더 "바로 안"의 폴더 바로가기가 가리키는 폴더를 덧붙인다.
+-#      바로가기 목록은 폴더의 수정 시각으로 캐시하므로, 바로가기를 넣거나 빼면 다음 검색부터 반영된다.
+-function Expand-FFLinkTargets {
+-    param([string[]]$Targets)
+-    $out = New-Object System.Collections.ArrayList
+-    foreach ($t in @($Targets)) { if ($t -and -not $out.Contains([string]$t)) { [void]$out.Add([string]$t) } }
+-    if (-not $NKFFCfg.FollowLinks -or -not ('NeKanVF9Tree.DirList' -as [type])) { return $out.ToArray() }
+-    foreach ($t in @($out.ToArray())) {
+-        $p = [string]$t
+-        $sc = Get-FFScope $p
+-        if ($sc) { $p = [string]$sc.Path }
+-        if (-not $p -or (Test-FFRootPath $p)) { continue }
+-        $p = Get-FFRootForm $p
+-        $hits = @()
+-        try { $hits = @([NeKanVF9Tree.DirList]::FolderTargets($p)) } catch { continue }
+-        foreach ($x in $hits) {
+-            $x = Get-FFRootForm ([string]$x)
+-            if ($x -and -not $out.Contains($x)) { [void]$out.Add($x) }
+-        }
+-    }
+-    return $out.ToArray()      # 호출하는 쪽은 @( ) 로 받는다
+-}
+-
+-$NKFFCfg = @{
+-    Threads      = 12       # 실시간 검색 스레드
+-    Exclude      = @('$RECYCLE.BIN', 'System Volume Information', '.git', '.svn', '~snapshot', '.snapshot')
+-    FollowLinks  = $true    # vF9: 체크한 폴더 바로 안의 폴더 바로가기(.lnk) 대상도 함께 검색
+-}
+-
+-$NKFFLocalSkip = @('Windows', 'Windows.old', 'Program Files', 'Program Files (x86)', 'ProgramData', 'Recovery',
+-    'PerfLogs', 'MSOCache', 'Intel', 'Config.Msi', '$WinREAgent', '$Windows.~BT', '$Windows.~WS', '$SysReset')
+-$NKFFLocalSkipNames = @('AppData')
+-
+-$NKFFScopes = New-Object System.Collections.ArrayList      # 범위 목록 (순서 = 우선순위)
+-$NKFFRt = @{
+-    Idx      = @{}   # Id -> 메모리에 올린 색인
+-    IdxStamp = @{}   # Id -> 올린 색인의 생성 시각
+-    Loads    = @{}   # Id -> 불러오는 중인 작업
+-    LoadStamp = @{}
+-    Want     = @{}   # 창에서 선택된 적 있는 색인 (완료 시 자동으로 다시 올림)
+-    Meta     = @{}   # Id -> 색인 요약 캐시
+-    PathOk   = @{}   # 경로 접근 가능 여부 캐시
+-    Canon    = @{}   # 경로 정규화 캐시
+-}
+-function Get-FFDataDir {
+-    if (!$env:LOCALAPPDATA) { return $null }
+-    return [IO.Path]::Combine($env:LOCALAPPDATA, 'findall')
+-}
+-function ConvertTo-FFText {
+-    param($v)
+-    if ($null -eq $v) { return '' }
+-    if ($v -is [string]) { return $v }
+-    $first = @($v)[0]
+-    if ($null -eq $first) { return '' }
+-    return [string]$first
+-}
+-
+-function Format-FFNum {
+-    param([double]$n)
+-    if ($n -ge 10000) { return ('{0:0.#}만' -f ($n / 10000)) }
+-    return ('{0:N0}' -f $n)
+-}
+-
+-function Format-FFAge {
+-    param([double]$h)
+-    if ($h -lt (1.0 / 60)) { return '방금' }
+-    if ($h -lt 1) { return ('{0:N0}분' -f ($h * 60)) }
+-    if ($h -lt 48) { return ('{0:N0}시간' -f $h) }
+-    return ('{0:N0}일' -f ($h / 24))
+-}
+-
+-function Format-FFSec {
+-    param([double]$s)
+-    if ($s -lt 60) { return ('{0:N1}초' -f $s) }
+-    return ('{0}분 {1}초' -f [int][Math]::Floor($s / 60), [int][Math]::Floor($s % 60))
+-}
+-
+-# 드라이브 루트는 'W:\', 그 외 경로는 끝의 \ 를 뗀 형태로 맞춘다.
+-function Get-FFRootForm {
+-    param([string]$p)
+-    if (-not $p) { return '' }
+-    $p = $p.Trim().Trim('"').Trim()
+-    if (-not $p) { return '' }
+-    if ($p -match '^[A-Za-z]:\\?$') { return ($p.Substring(0, 1).ToUpper() + ':\') }
+-    if ($p -match '^[A-Za-z]:\\') { $p = $p.Substring(0, 1).ToUpper() + $p.Substring(1) }
+-    return $p.TrimEnd('\')
+-}
+-
+-# 비교용 정규 경로: 드라이브를 탐지하지 않고 원래 표기를 유지한다.
+-function Get-FFCanon {
+-    param([string]$p)
+-    if (-not $p) { return '' }
+-    if ($NKFFRt.Canon.ContainsKey($p)) { return $NKFFRt.Canon[$p] }
+-    $r = Get-FFRootForm $p
+-    $out = $r.TrimEnd('\')
+-    $NKFFRt.Canon[$p] = $out
+-    return $out
+-}
+-
+-# Path 를 Owner 범위 색인 안의 표기(색인 루트 기준)로 바꾼다.
+-function Convert-FFToOwner {
+-    param([string]$Path, [string]$OwnerPath)
+-    $c = Get-FFCanon $Path
+-    $o = Get-FFCanon $OwnerPath
+-    $base = Get-FFRootForm $OwnerPath
+-    if ($c.Length -le $o.Length) { return $base }
+-    $rest = $c.Substring($o.Length).TrimStart('\')
+-    return [NeKanVF9Engine.Util]::Join($base, $rest)
+-}
+-
+-function Test-FFLocal {
+-    param([string]$p)
+-    if ($p -notmatch '^[A-Za-z]:') { return $false }
+-    try {
+-        $di = New-Object System.IO.DriveInfo ($p.Substring(0, 1) + ':\')
+-        return ([string]$di.DriveType -eq 'Fixed')
+-    }
+-    catch { return $false }
+-}
+-
+-function New-FFScope {
+-    param([string]$Id = '', [string]$Name = '', [string]$Group = '', [string]$Path = '', [bool]$Index = $false,
+-        [bool]$Show = $true, [string]$Pattern = '', [string]$Alias = '', [string]$Unc = '')
+-    if (!$Id) { throw '범위 ID가 없습니다.' }
+-    if (-not $Group) { $Group = '기타' }
+-    return @{ Id = $Id; Name = $Name; Group = $Group; Path = (Get-FFRootForm $Path); Index = $Index; Show = $Show; Pattern = $Pattern; Alias = $Alias; Unc = $Unc }
+-}
+-
+-function Get-FFScope {
+-    param([string]$Id)
+-    if (-not $Id) { return $null }
+-    foreach ($s in $NKFFScopes) { if ($s.Id -eq $Id) { return $s } }
+-    return $null
++    } catch { return $false }
+ }
+ 
+-function Get-FFName {
+-    param([string]$Id)
+-    $s = Get-FFScope $Id
+-    if ($s) { return [string]$s.Name }
+-    return $Id
++function New-NKFindAllArguments([string]$Path) {
++    $template = '-NoProfile -STA -Command "$global:NKFFLinked = $true; try { . ([scriptblock]::Create([IO.File]::ReadAllText(''<경로>''))) } catch { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show(''FindAll을 시작하지 못했습니다.'' + [Environment]::NewLine + $_.Exception.Message, ''FindAll'') }"'
++    return $template.Replace('<경로>',$Path.Replace("'","''"))
+ }
+ 
+-# 이 경로를 담당하는 색인 범위: 색인이 켜진 범위 중 이 경로를 품은 가장 바깥 것 (없으면 $null)
+-function Get-FFOwner {
+-    param([string]$Path)
+-    if (-not $Path) { return $null }
+-    $c = Get-FFCanon $Path
+-    $best = $null
+-    $bestLen = [int]::MaxValue
+-    foreach ($o in $NKFFScopes) {
+-        if (-not $o.Index -or -not $o.Path) { continue }
+-        $oc = Get-FFCanon $o.Path
+-        if ($oc.Length -lt $bestLen -and [NeKanVF9Engine.Util]::IsUnder($c, $oc)) { $best = $o; $bestLen = $oc.Length }
+-    }
+-    return $best
+-}
+-
+-function Get-FFCfgFile {
+-    $d = Get-FFDataDir
+-    if (-not $d) { return $null }
+-    return (Join-Path $d 'scopes6.json')
+-}
+-
+-function Import-FFConfig {
+-    $f = Get-FFCfgFile
+-    if (-not $f -or -not (Test-Path -LiteralPath $f)) { return $false }
+-    try {
+-        $raw = Get-Content -LiteralPath $f -Raw -Encoding UTF8
+-        $o = ConvertFrom-Json -InputObject $raw
+-        $st = $o.Settings
+-        if ($st) {
+-            if ($st.Threads -ge 1 -and $st.Threads -le 64) { $NKFFCfg.Threads = [int]$st.Threads }
+-            if ($null -ne $st.Exclude) { $NKFFCfg.Exclude = @(@($st.Exclude) | ForEach-Object { [string]$_ } | Where-Object { $_ }) }
+-        }
+-        $NKFFScopes.Clear()
+-        foreach ($r in @($o.Scopes)) {
+-            if ($null -eq $r) { continue }
+-            $id = ConvertTo-FFText $r.Id
+-            if ($id -notmatch '^[a-z0-9_-]{1,100}\z' -or $id -match '^(con|prn|aux|nul|com[1-9]|lpt[1-9])$' -or (Get-FFScope $id)) { continue }
+-            if ($r.Path) { try { $r.Path = ConvertTo-NKPath $r.Path } catch { continue } }
+-            $show = $true
+-            if ($null -ne $r.Show) { $show = [bool]$r.Show }
+-            $s = New-FFScope -Id $id -Name (ConvertTo-FFText $r.Name) -Group (ConvertTo-FFText $r.Group) -Path (ConvertTo-FFText $r.Path) `
+-                -Index ([bool]$r.Index) -Show $show -Pattern (ConvertTo-FFText $r.Pattern) -Alias (ConvertTo-FFText $r.Alias) `
+-                -Unc (ConvertTo-FFText $r.Unc)
+-            if (-not $s.Name) { $s.Name = $id }
+-            [void]$NKFFScopes.Add($s)
+-        }
+-        return ($NKFFScopes.Count -gt 0)
++function Open-NKFindAll([string]$Query,[string]$Folder) {
++    Write-NKLinkFile 'to-findall.json' @{ query = $Query; folder = $Folder }
++    if (Test-NKFindAllRunning) {
++        try { Add-Type -AssemblyName Microsoft.VisualBasic; [void][Microsoft.VisualBasic.Interaction]::AppActivate('findall vF9') } catch { }
++        Set-NKNotice 'FindAll 창으로 검색어를 보냈습니다.'
++        return
+     }
+-    catch {
+-        Write-Warning "설정 읽기 실패: $($_.Exception.Message)"
+-        return $false
++    if ($script:NKFindAllStartedAt -and ([datetime]::UtcNow - $script:NKFindAllStartedAt).TotalSeconds -lt 10) {
++        Set-NKNotice 'FindAll 창을 여는 중입니다. 잠시만 기다리세요.'
++        return
+     }
+-}
+-
+-function Get-FFIdxPath {
+-    param([string]$Id, [string]$Ext = 'ffx')
+-    if ($Id -notmatch '^[a-z0-9_-]{1,100}\z' -or $Ext -notin 'ffx','meta') { return $null }
+-    $d = Get-FFDataDir
+-    if (-not $d) { return $null }
+-    return (Join-Path (Join-Path $d 'idx6') ($Id + '.' + $Ext))
+-}
+-
+-# 색인 요약(건수·생성 시각). 범위 경로가 바뀌었으면 무효로 본다.
+-function Get-FFMeta {
+-    param([string]$Id)
+-    if ($NKFFRt.Meta.ContainsKey($Id)) { return $NKFFRt.Meta[$Id] }
+-    $m = $null
+-    $s = Get-FFScope $Id
+-    $xf = Get-FFIdxPath $Id 'ffx'
+-    if ($s -and $xf -and (Test-Path -LiteralPath $xf)) {
+-        $m = [NeKanVF9Engine.IndexMeta]::Read((Get-FFIdxPath $Id 'meta'))
+-        if ($m -and -not ([string]$m.Root).Equals((Get-FFRootForm $s.Path), [StringComparison]::OrdinalIgnoreCase)) { $m = $null }
+-    }
+-    $NKFFRt.Meta[$Id] = $m
+-    return $m
+-}
+-
+-function Start-FFLoad {
+-    param([string]$Id)
+-    if ($NKFFRt.Loads.ContainsKey($Id)) { return }
+-    $m = Get-FFMeta $Id
+-    if (-not $m) { return }
+-    if ($NKFFRt.Idx.ContainsKey($Id) -and $NKFFRt.IdxStamp[$Id] -eq $m.BuiltUtcTicks) { return }
+-    $NKFFRt.LoadStamp[$Id] = $m.BuiltUtcTicks
+-    $NKFFRt.Loads[$Id] = [NeKanVF9Engine.IndexLoad]::Begin((Get-FFIdxPath $Id 'ffx'), $Id)
+-}
+-
+-function Update-FFLoads {
+-    $msgs = New-Object System.Collections.ArrayList
+-    foreach ($id in @($NKFFRt.Loads.Keys)) {
+-        $l = $NKFFRt.Loads[$id]
+-        if (-not $l.Done) { continue }
+-        $NKFFRt.Loads.Remove($id)
+-        if ($l.Result -and $l.Result.Root -eq (Get-FFRootForm (Get-FFScope $id).Path)) {
+-            $NKFFRt.Idx[$id] = $l.Result
+-            $NKFFRt.IdxStamp[$id] = $NKFFRt.LoadStamp[$id]
+-        }
+-        else {
+-            [void]$msgs.Add(('색인 파일을 읽지 못했습니다 ({0}): {1}' -f (Get-FFName $id), $l.Error))
+-        }
+-    }
+-    return , $msgs.ToArray()
+-}
+-
+-# 색인 객체를 돌려준다. 아직 메모리에 없으면 불러올 때까지 기다린다 ($Pump: 창이 멈추지 않게).
+-function Get-FFIndexObj {
+-    param([string]$Id, [scriptblock]$Pump)
+-    $m = Get-FFMeta $Id
+-    if (-not $m) { return $null }
+-    $have = $NKFFRt.Idx.ContainsKey($Id)
+-    if ($have -and $NKFFRt.IdxStamp[$Id] -eq $m.BuiltUtcTicks) { return $NKFFRt.Idx[$Id] }
+-    Start-FFLoad $Id
+-    if ($have) { return $NKFFRt.Idx[$Id] }   # 새 버전은 배경에서 교체, 이번 검색은 기존 색인으로
+-    $l = $NKFFRt.Loads[$Id]
+-    while ($l -and -not $l.Done) {
+-        if ($Pump) { & $Pump }
+-        Start-Sleep -Milliseconds 40
++    $path = Export-NKFindAll
++    $exe = [IO.Path]::Combine([string]$env:SystemRoot,'System32\WindowsPowerShell\v1.0\powershell.exe')
++    if (!$env:SystemRoot -or ![IO.File]::Exists($exe)) { $exe = 'powershell.exe' }
++    $start = [Diagnostics.ProcessStartInfo]::new()
++    $start.FileName = $exe
++    $start.Arguments = New-NKFindAllArguments $path
++    $start.UseShellExecute = $false
++    $start.CreateNoWindow = $true
++    $start.WorkingDirectory = [Environment]::GetFolderPath('UserProfile')
++    $process = [Diagnostics.Process]::Start($start)
++    if ($process) { $process.Dispose() }
++    $script:NKFindAllStartedAt = [datetime]::UtcNow
++    Set-NKNotice 'FindAll 창을 여는 중입니다. 처음에는 몇 초 걸리고, 색인이 없으면 창이 열린 동안 배경에서 만듭니다.'
++}
++
++function Open-NKPickedPath([int]$Index,[string]$Path,[bool]$IsDir) {
++    $path = ConvertTo-NKPath $Path
++    if ($IsDir) {
++        Navigate-NK $Index $path
++    } else {
++        $parent = Get-NKParent $path
++        if (!$parent) { throw '선택한 파일의 상위 폴더가 없습니다.' }
++        Navigate-NK $Index $parent Go $path
+     }
+-    [void](Update-FFLoads)
+-    if ($NKFFRt.Idx.ContainsKey($Id)) { return $NKFFRt.Idx[$Id] }
+-    return $null
+ }
+ 
+-function Get-FFExclusions {
+-    param([string[]]$Roots)
+-    $names = New-Object System.Collections.ArrayList
+-    foreach ($n in $NKFFCfg.Exclude) { if ($n) { [void]$names.Add([string]$n) } }
+-    $pre = New-Object System.Collections.ArrayList
+-    $rp = New-Object System.Collections.ArrayList
+-    $seen = @{}
+-    foreach ($r in $Roots) {
+-        if (-not (Test-FFLocal $r)) { continue }
+-        $L = $r.Substring(0, 1).ToUpper()
+-        if ($seen.ContainsKey($L)) { continue }
+-        $seen[$L] = $true
+-        [void]$rp.Add($L + ':\')
+-        foreach ($sub in $NKFFLocalSkip) { [void]$pre.Add($L + ':\' + $sub) }
+-    }
+-    if ($seen.Count -gt 0) { foreach ($n in $NKFFLocalSkipNames) { [void]$names.Add($n) } }
+-    return @{ Names = [string[]]$names.ToArray(); Prefixes = [string[]]$pre.ToArray(); Reparse = [string[]]$rp.ToArray() }
+-}
+-
+-function Get-FFStatusText {
+-    param($s)
+-    if (-not $s.Path) { return '경로 없음 (패턴으로 찾기 필요)' }
+-    $o = Get-FFOwner $s.Path
+-    if (-not $o) { return '색인 안 함 (실시간 검색)' }
+-    if ($o.Id -ne $s.Id) { return ('상위 색인 사용: ' + $o.Name) }
+-    $m = Get-FFMeta $s.Id
+-    $t = ''
+-    if ($m) {
+-        $t = ('색인 {0}건 · {1} 전' -f (Format-FFNum $m.Items), (Format-FFAge $m.AgeHours))
+-        if ($m.Skipped -gt 0) { $t += (' · 접근 불가 {0:N0}' -f $m.Skipped) }
+-    }
+-    else { $t = '색인 없음' }
+-    return $t
+-}
+-
+-function Get-FFNodeSuffix {
+-    param($s)
+-    if (-not $s.Path) { return '  (경로 없음)' }
+-    $o = Get-FFOwner $s.Path
+-    if (-not $o) { return '  (실시간)' }
+-    $m = Get-FFMeta $o.Id
+-    if (-not $m) {
+-        return '  (미색인)'
+-    }
+-    return ''
+-}
+-
+-# 검색 수준: 선택한 범위 중 "지금 색인으로 즉시 검색되는 비율" (직전 색인 건수로 가중)
+-#   - 범위마다 담당 색인(자신 또는 상위 드라이브)을 찾고, 그 색인이 있으면 검색 가능으로 본다
+-#   - 가중치 = 그 색인의 직전 건수. 처음 만드는 중이면 지금까지 센 건수, 모르면 평균
+-function Get-FFCoverage {
+-    param([string[]]$Targets)
+-    # 상태 타이머에서는 바로가기 대상이나 공유 경로에 접근하지 않는다.
+-    $units = [ordered]@{}
+-    foreach ($t in $Targets) {
+-        $s = Get-FFScope $t
+-        $path = $null; $name = $null
+-        if ($s) { $path = $s.Path; $name = $s.Name } elseif ($t) { $path = $t; $name = $t }
+-        if (-not $path) { continue }
+-        $o = Get-FFOwner $path
+-        if ($o) { if (-not $units.Contains([string]$o.Id)) { $units[[string]$o.Id] = @{ S = $o; Live = $false; Name = $o.Name } } }
+-        else { $units['live:' + $path] = @{ S = $null; Live = $true; Name = $name } }
+-    }
+-    if ($units.Count -eq 0) { return $null }
+-    $rows = @()
+-    $known = @()
+-    foreach ($k in $units.Keys) {
+-        $u = $units[$k]
+-        $r = @{ Name = $u.Name; W = 0.0; Ready = $false; State = '' }
+-        if ($u.Live) { $r.State = '색인 안 함 → 실시간' }
+-        else {
+-            $m = Get-FFMeta $u.S.Id
+-            if ($m) {
+-                $r.Ready = $true
+-                $r.W = [double]$m.Items
+-                $r.State = ('색인 {0}건 · {1} 전' -f (Format-FFNum $m.Items), (Format-FFAge $m.AgeHours))
+-            }
+-            else { $r.State = '색인 없음 → 실시간' }
+-        }
+-        if ($r.Ready -and $r.W -gt 0) { $known += $r.W }
+-        $rows += $r
+-    }
+-    $avg = 1.0
+-    if ($known.Count -gt 0) { $avg = ($known | Measure-Object -Average).Average }
+-    $tot = 0.0
+-    $ok = 0.0
+-    foreach ($r in $rows) {
+-        $w = $r.W
+-        if (-not $r.Ready -and $w -lt $avg) { $w = $avg }
+-        if ($w -le 0) { $w = $avg }
+-        $tot += $w
+-        if ($r.Ready) { $ok += $w }
+-    }
+-    $pct = 0
+-    if ($tot -gt 0) { $pct = [int][Math]::Floor(100.0 * $ok / $tot) }
+-    $lines = @($rows | ForEach-Object { '{0}: {1}' -f $_.Name, $_.State })
+-    $miss = @($rows | Where-Object { -not $_.Ready } | ForEach-Object { $_.Name })
+-    return @{ Pct = $pct; Lines = $lines; Missing = $miss }
+-}
+-
+-# ---------------------------------------------------------------------
+-# 6. 검색 계획 · 실행
+-# ---------------------------------------------------------------------
+-# 대상(범위 Id 또는 경로)을 "색인으로 찾을 부분"과 "실시간으로 찾을 부분"으로 나눈다.
+-#   Mode: auto = 색인 있는 곳은 색인, 없는 곳은 실시간 / idx = 색인만 / live = 전부 실시간
+-function Get-FFPlan {
+-    param([string[]]$Targets, [string]$Mode = 'auto')
+-    $Targets = @(Expand-FFLinkTargets $Targets)      # vF9: 바로가기 대상 폴더 포함
+-    $items = @()
+-    foreach ($t in $Targets) {
+-        $s = Get-FFScope $t
+-        if ($s) {
+-            if ($s.Path) { $items += @{ Path = (Get-FFRootForm $s.Path); Canon = (Get-FFCanon $s.Path); Name = [string]$s.Name } }
+-        }
+-        elseif ($t) {
+-            $p = Get-FFRootForm $t
+-            $items += @{ Path = $p; Canon = (Get-FFCanon $p); Name = $p }
+-        }
+-    }
+-    # 다른 대상의 하위인 대상은 뺀다 (드라이브와 그 안의 팀을 함께 골라도 결과가 중복되지 않게)
+-    $keep = @()
+-    for ($i = 0; $i -lt $items.Count; $i++) {
+-        $dup = $false
+-        for ($k = 0; $k -lt $items.Count; $k++) {
+-            if ($i -eq $k) { continue }
+-            $a = [string]$items[$i].Canon
+-            $b = [string]$items[$k].Canon
+-            if ([NeKanVF9Engine.Util]::IsUnder($a, $b)) {
+-                if ($a.Length -ne $b.Length -or $k -lt $i) { $dup = $true; break }
+-            }
+-        }
+-        if (-not $dup) { $keep += $items[$i] }
+-    }
+-    $idx = @()
+-    $live = @()
+-    $missing = @()
+-    foreach ($it in $keep) {
+-        $o = $null
+-        if ($Mode -ne 'live') { $o = Get-FFOwner $it.Path }
+-        if ($o -and (Get-FFMeta $o.Id)) {
+-            $pre = ''
+-            if ((Get-FFCanon $o.Path).Length -lt $it.Canon.Length) { $pre = Convert-FFToOwner $it.Path $o.Path }
+-            $idx += @{ Id = [string]$o.Id; Prefix = $pre; Name = $it.Name }
+-        }
+-        elseif ($Mode -eq 'idx') { $missing += $it.Name }
+-        else { $live += $it.Path }
+-    }
+-    return @{ Idx = $idx; Live = $live; Missing = $missing }
+-}
+-
+-function Invoke-FFIndexSearch {
+-    param($Plan, $Q, $PQ, [string[]]$Exts, [bool]$WantFile, [bool]$WantDir, [int]$Max, [long]$Cut, [scriptblock]$Pump)
+-    $list = New-Object 'System.Collections.Generic.List[NeKanVF9Engine.Hit]'
+-    $ex = [string[]]@(@($Exts) | Where-Object { $_ })
+-    foreach ($part in $Plan.Idx) {
+-        if ($Max -gt 0 -and $list.Count -ge $Max) { break }
+-        $ix = Get-FFIndexObj -Id $part.Id -Pump $Pump
+-        if (-not $ix) { $Plan.Missing += $part.Name; continue }
+-        [void]$ix.Search([string]$part.Prefix, $Q, $PQ, $ex, $WantFile, $WantDir, $Max, $Cut, $list)
+-    }
+-    return , $list
+-}
+-
+-function Start-FFLive {
+-    param([string[]]$Roots, $Q, $PQ, [string[]]$Exts, [bool]$WantFile, [bool]$WantDir, [int]$Max, [long]$Cut)
+-    $ex = [string[]]@(@($Exts) | Where-Object { $_ })
+-    $xc = Get-FFExclusions $Roots
+-    $j = New-Object NeKanVF9Engine.ScanJob
+-    $j.Roots = [string[]]@($Roots)
+-    $j.Q = $Q
+-    if ($PQ) { $j.PQ = $PQ }
+-    $j.Exts = $ex
+-    $j.Patterns = [NeKanVF9Engine.ScanJob]::MakePatterns($Q, $ex)
+-    $j.WantFile = $WantFile
+-    $j.WantDir = $WantDir
+-    $j.Max = $Max
+-    $j.CutTicks = $Cut
+-    $j.ExcludeNames = $xc.Names
+-    $j.ExcludePrefixes = $xc.Prefixes
+-    $j.SkipReparseUnder = $xc.Reparse
+-    $j.Threads = [int]$NKFFCfg.Threads
+-    $j.Start()
+-    return $j
+-}
+-
+-    if (!(Initialize-FFEngine)) { throw '검색 엔진을 초기화하지 못했습니다. 조직의 Add-Type 허용 여부를 확인하세요.' }
+-    [void](Import-FFConfig)
+-    if ($NKInitialFolder) {
+-        $NKInitialFolder = ConvertTo-NKPath $NKInitialFolder
+-        if (!$NKFFScopes.Count) {
+-            [void]$NKFFScopes.Add((New-FFScope -Id 'current' -Name '현재 폴더' -Path $NKInitialFolder))
+-        }
+-    }
+-    $F = $timer = $dirTimer = $tip = $cm = $tcm = $font = $S = $null
+-    try {
+-    $F = New-Object Windows.Forms.Form
+-    $F.Text = '네칸 · FindAll vF9  |  경로를 지우면 체크한 범위를 검색합니다'
+-    $F.Size = New-Object Drawing.Size(1200, 760)
+-    $F.StartPosition = 'CenterParent'
+-    $F.MinimumSize = New-Object Drawing.Size(940, 520)
+-    $font = New-Object Drawing.Font('맑은 고딕', 9)
+-    $F.Font = $font
+-
+-    # ---- 상단 ----
+-    $top = New-Object Windows.Forms.Panel
+-    $top.Dock = 'Top'; $top.Height = 108
+-
+-    $txtQ = New-Object Windows.Forms.TextBox
+-    $txtQ.Location = New-Object Drawing.Point(10, 12)
+-    $txtQ.Size = New-Object Drawing.Size(790, 28)
+-    $txtQ.Font = New-Object Drawing.Font('맑은 고딕', 12)
+-    $txtQ.Anchor = 'Top,Left,Right'
+-
+-    $lbP = New-Object Windows.Forms.Label
+-    $lbP.Text = '경로'; $lbP.Location = New-Object Drawing.Point(12, 49); $lbP.Size = New-Object Drawing.Size(34, 20)
+-
+-    $cmbP = New-Object Windows.Forms.ComboBox
+-    $cmbP.DropDownStyle = 'DropDown'
+-    $cmbP.Location = New-Object Drawing.Point(48, 45); $cmbP.Size = New-Object Drawing.Size(752, 24)
+-    $cmbP.Anchor = 'Top,Left,Right'
+-
+-    $btnPick = New-Object Windows.Forms.Button
+-    $btnPick.Text = '폴더 선택'; $btnPick.Location = New-Object Drawing.Point(808, 44)
+-    $btnPick.Size = New-Object Drawing.Size(80, 26); $btnPick.Anchor = 'Top,Right'
+-
+-    $btnClr = New-Object Windows.Forms.Button
+-    $btnClr.Text = '지우기'; $btnClr.Location = New-Object Drawing.Point(894, 44)
+-    $btnClr.Size = New-Object Drawing.Size(70, 26); $btnClr.Anchor = 'Top,Right'
+-
+-
+-    $btnGo = New-Object Windows.Forms.Button
+-    $btnGo.Text = '검색'; $btnGo.Location = New-Object Drawing.Point(808, 11)
+-    $btnGo.Size = New-Object Drawing.Size(80, 30); $btnGo.Anchor = 'Top,Right'
+-
+-    $btnStop = New-Object Windows.Forms.Button
+-    $btnStop.Text = '중지'; $btnStop.Location = New-Object Drawing.Point(894, 11)
+-    $btnStop.Size = New-Object Drawing.Size(70, 30); $btnStop.Anchor = 'Top,Right'; $btnStop.Enabled = $false
+-
+-    $btnCsv = New-Object Windows.Forms.Button
+-    $btnCsv.Text = '내보내기'; $btnCsv.Location = New-Object Drawing.Point(970, 11)
+-    $btnCsv.Size = New-Object Drawing.Size(90, 30); $btnCsv.Anchor = 'Top,Right'
+-
+-    $chkF = New-Object Windows.Forms.CheckBox
+-    $chkF.Text = '파일'; $chkF.Checked = $true
+-    $chkF.Location = New-Object Drawing.Point(12, 78); $chkF.Size = New-Object Drawing.Size(58, 24)
+-
+-    $chkD = New-Object Windows.Forms.CheckBox
+-    $chkD.Text = '폴더'; $chkD.Checked = $true
+-    $chkD.Location = New-Object Drawing.Point(72, 78); $chkD.Size = New-Object Drawing.Size(58, 24)
+-
+-    $lbE = New-Object Windows.Forms.Label
+-    $lbE.Text = '확장자'; $lbE.Location = New-Object Drawing.Point(140, 81); $lbE.Size = New-Object Drawing.Size(44, 20)
+-    $cmbE = New-Object Windows.Forms.ComboBox
+-    $cmbE.DropDownStyle = 'DropDownList'
+-    $cmbE.Location = New-Object Drawing.Point(186, 77); $cmbE.Size = New-Object Drawing.Size(110, 24)
+-    [void]$cmbE.Items.AddRange(@('전체', '엑셀', 'PDF', '한글', '워드', 'PPT'))
+-    $cmbE.SelectedIndex = 0
+-
+-    $lbM = New-Object Windows.Forms.Label
+-    $lbM.Text = '최대'; $lbM.Location = New-Object Drawing.Point(308, 81); $lbM.Size = New-Object Drawing.Size(32, 20)
+-    $cmbM = New-Object Windows.Forms.ComboBox
+-    $cmbM.DropDownStyle = 'DropDownList'
+-    $cmbM.Location = New-Object Drawing.Point(342, 77); $cmbM.Size = New-Object Drawing.Size(90, 24)
+-    [void]$cmbM.Items.AddRange(@('100', '300', '1000', '5000', '제한없음'))
+-    $cmbM.SelectedIndex = 1
+-
+-    $lbD = New-Object Windows.Forms.Label
+-    $lbD.Text = '기간'; $lbD.Location = New-Object Drawing.Point(444, 81); $lbD.Size = New-Object Drawing.Size(32, 20)
+-    $cmbD = New-Object Windows.Forms.ComboBox
+-    $cmbD.DropDownStyle = 'DropDownList'
+-    $cmbD.Location = New-Object Drawing.Point(478, 77); $cmbD.Size = New-Object Drawing.Size(100, 24)
+-    [void]$cmbD.Items.AddRange(@('전체', '1주', '1개월', '6개월', '1년'))
+-    $cmbD.SelectedIndex = 0
+-
+-    $rbAuto = New-Object Windows.Forms.RadioButton
+-    $rbAuto.Text = '자동'; $rbAuto.Checked = $true
+-    $rbAuto.Location = New-Object Drawing.Point(596, 78); $rbAuto.Size = New-Object Drawing.Size(58, 24)
+-    $rbIdx = New-Object Windows.Forms.RadioButton
+-    $rbIdx.Text = '색인'
+-    $rbIdx.Location = New-Object Drawing.Point(654, 78); $rbIdx.Size = New-Object Drawing.Size(58, 24)
+-    $rbLive = New-Object Windows.Forms.RadioButton
+-    $rbLive.Text = '실시간'
+-    $rbLive.Location = New-Object Drawing.Point(712, 78); $rbLive.Size = New-Object Drawing.Size(70, 24)
+-
+-    $tip = New-Object Windows.Forms.ToolTip
+-    $tip.SetToolTip($rbAuto, '색인이 있는 범위는 색인으로 즉시, 없는 범위는 실시간으로 이어서 찾습니다.')
+-    $tip.SetToolTip($rbIdx, '색인이 있는 범위만 찾습니다. (가장 빠름)')
+-    $tip.SetToolTip($rbLive, '색인을 쓰지 않고 폴더를 직접 뒤집니다. (가장 최신, 느림)')
+-
+-    $top.Controls.AddRange(@($txtQ, $btnGo, $btnStop, $btnCsv, $lbP, $cmbP, $btnPick, $btnClr, $chkF, $chkD, $lbE, $cmbE, $lbM, $cmbM, $lbD, $cmbD, $rbAuto, $rbIdx, $rbLive))
+-
+-    # ---- 좌측: 검색 범위 ----
+-    $left = New-Object Windows.Forms.Panel
+-    $left.Dock = 'Left'; $left.Width = 270
+-
+-    $tree = New-Object Windows.Forms.TreeView
+-    $tree.CheckBoxes = $true; $tree.Dock = 'Fill'; $tree.HideSelection = $false; $tree.ShowNodeToolTips = $true
+-
+-    $lbScope = New-Object Windows.Forms.Label
+-    $lbScope.Text = '  검색 범위'; $lbScope.Dock = 'Top'; $lbScope.Height = 22
+-    $lbScope.TextAlign = 'MiddleLeft'; $lbScope.Font = New-Object Drawing.Font('맑은 고딕', 9, [Drawing.FontStyle]::Bold)
+-
+-    $scopeBtns = New-Object Windows.Forms.Panel
+-    $scopeBtns.Dock = 'Bottom'; $scopeBtns.Height = 36
+-
+-    $btnAll = New-Object Windows.Forms.Button
+-    $btnAll.Text = '전체'; $btnAll.Location = New-Object Drawing.Point(6, 4); $btnAll.Size = New-Object Drawing.Size(64, 26)
+-    $btnNone = New-Object Windows.Forms.Button
+-    $btnNone.Text = '해제'; $btnNone.Location = New-Object Drawing.Point(76, 4); $btnNone.Size = New-Object Drawing.Size(64, 26)
+-    $scopeBtns.Controls.AddRange(@($btnAll, $btnNone))
+-
+-    $left.Controls.Add($tree)
+-    $left.Controls.Add($scopeBtns)
+-    $left.Controls.Add($lbScope)
+-
+-    # ---- 중앙: 결과 ----
+-    $center = New-Object Windows.Forms.Panel
+-    $center.Dock = 'Fill'
+-
+-    $filPanel = New-Object Windows.Forms.Panel
+-    $filPanel.Dock = 'Top'; $filPanel.Height = 26
+-    $lbFil = New-Object Windows.Forms.Label
+-    $lbFil.Text = '결과 내 필터'; $lbFil.Dock = 'Left'; $lbFil.Width = 76; $lbFil.TextAlign = 'MiddleLeft'
+-    $txtFil = New-Object Windows.Forms.TextBox
+-    $txtFil.Dock = 'Fill'; $txtFil.Text = ''
+-    $filPanel.Controls.Add($txtFil)
+-    $filPanel.Controls.Add($lbFil)
+-
+-    $lv = New-Object Windows.Forms.ListView
+-    $lv.View = 'Details'; $lv.FullRowSelect = $true; $lv.GridLines = $true; $lv.Dock = 'Fill'
+-    [void]$lv.Columns.Add('이름', 320)
+-    [void]$lv.Columns.Add('수정일', 120)
+-    [void]$lv.Columns.Add('KB', 70)
+-    [void]$lv.Columns.Add('경로', 440)
+-
+-    $center.Controls.Add($lv)
+-    $center.Controls.Add($filPanel)
+-
+-    # ---- 하단: 메시지 | 검색 수준 | 색인 진행 ----
+-    $bar = New-Object Windows.Forms.StatusStrip
+-    $bar.ShowItemToolTips = $true
+-    $st1 = New-Object Windows.Forms.ToolStripStatusLabel
+-    $st1.Spring = $true; $st1.TextAlign = 'MiddleLeft'
+-    $st3 = New-Object Windows.Forms.ToolStripStatusLabel
+-    $st3.BorderSides = 'Left'; $st3.BorderStyle = 'Etched'
+-    $st3.IsLink = $true
+-    $st2 = New-Object Windows.Forms.ToolStripStatusLabel
+-    $st2.BorderSides = 'Left'; $st2.BorderStyle = 'Etched'
+-    [void]$bar.Items.Add($st1)
+-    [void]$bar.Items.Add($st3)
+-    [void]$bar.Items.Add($st2)
+-
+-    # vF8: 왼쪽 패널과 결과 목록 사이 경계선 (끌어서 너비 조절)
+-    $split = New-Object Windows.Forms.Splitter
+-    $split.Dock = 'Left'; $split.Width = 5; $split.MinSize = 180; $split.MinExtra = 400
+-
+-    $F.Controls.Add($center)
+-    $F.Controls.Add($split)
+-    $F.Controls.Add($left)
+-    $F.Controls.Add($top)
+-    $F.Controls.Add($bar)
+-
+-    # ---- 상태 ----
+-    $S = @{
+-        Scan = $null; Rows = (New-Object System.Collections.ArrayList)
+-        SortCol = -1; SortDesc = $true; Busy = $false; Guard = $false
+-        Note = ''; Msg = ''; Tick = 0; Asked = @{}
+-        IdxCount = 0; IdxMs = 0; LiveMsg = ''; CovText = ''; Live = $false
+-        Pump = { [System.Windows.Forms.Application]::DoEvents() }
+-        # vF8 트리
+-        SelNodes = (New-Object System.Collections.ArrayList)   # 체크된 노드 (화면 순서)
+-        SelKeys = (New-Object System.Collections.ArrayList)    # 그 노드의 범위 Id 또는 폴더 경로
+-        Dirty = $true                                          # 체크가 바뀌어 다시 모아야 함
+-        Marked = (New-Object System.Collections.ArrayList)     # 파란색으로 표시한 상위 노드
+-        DirLoads = (New-Object System.Collections.ArrayList)   # 하위 폴더를 읽는 중인 작업
+-        Partial = (New-Object System.Collections.ArrayList)    # 체크한 경로만 보여 주는(전체를 아직 읽지 않은) 노드
+-        NoLoad = $false; Helper = $false; Proto = $null
+-    }
+-
+-    # ---- 트리 ----
+-    # 노드 종류는 Name 에 적는다.
+-    #   G = 그룹 / S = 검색 범위 (Tag = 범위 Id) / D = 하위 폴더 (Tag = 전체 경로) / P = 자리표시 ("… 나머지 폴더 보기")
+-    # 하위 폴더는 펼칠 때 그 한 단계만 읽는다. 아직 다 읽지 않은 노드는 자식으로 자리표시(P)를 하나 갖는다.
+-    $S.Helper = [bool](Initialize-FFTreeHelper)
+-    $phText = '… 나머지 폴더 보기'
+-    $protoPh = New-Object Windows.Forms.TreeNode
+-    $protoPh.Text = $phText
+-    $protoPh.Name = 'P'
+-    $protoPh.ForeColor = [Drawing.Color]::Gray
+-    $S.Proto = New-Object Windows.Forms.TreeNode
+-    $S.Proto.Name = 'D'
+-    [void]$S.Proto.Nodes.Add($protoPh)
+-
+-    $newPh = { return $protoPh.Clone() }
+-
+-    # 하위 폴더 노드 (자리표시 하나를 품은 채로 만든다 → (+) 가 보인다)
+-    #   바로가기 노드도 같은 종류(D)이고 Tag 에 원래 폴더 경로를 담는다. ImageKey = 'L' 로 구분한다.
+-    #   대상에 접근할 수 없는 바로가기는 Tag 가 비어 있다 (펼치기·체크 불가).
+-    $linkMark = '↗ '
+-    $brokenMark = '  (연결 안 됨)'
+-    $newDir = {
+-        param([string]$Label, [string]$Full)
+-        $c = $S.Proto.Clone()
+-        $c.Text = $Label
+-        $c.Tag = $Full
+-        $c.ToolTipText = $Full
+-        return $c
+-    }
+-
+-    $isLink = { param($n) return ([string]$n.ImageKey -eq 'L') }
+-
+-    # 저장·비교에 쓰는 이름: 폴더는 폴더 이름, 바로가기는 표시 기호를 뺀 바로가기 이름
+-    $segName = {
+-        param($n)
+-        $t = [string]$n.Text
+-        if ([string]$n.ImageKey -ne 'L') { return $t }
+-        if ($t.StartsWith($linkMark)) { $t = $t.Substring($linkMark.Length) }
+-        if ($t.EndsWith($brokenMark)) { $t = $t.Substring(0, $t.Length - $brokenMark.Length) }
+-        return $t
+-    }
+-
+-    # 바로가기 노드 ($Item = NeKanVF9Tree.LinkItem). 폴더를 가리키면 펼칠 수 있는 노드, 아니면 회색 "(연결 안 됨)"
+-    $newLink = {
+-        param($Item)
+-        if ([int]$Item.Kind -eq 1) {
+-            $c = $S.Proto.Clone()
+-            $c.Text = $linkMark + [string]$Item.Name
+-            $c.Tag = [string]$Item.Target
+-            $c.ToolTipText = ('바로가기 → ' + [string]$Item.Target)
+-        }
+-        else {
+-            $c = New-Object Windows.Forms.TreeNode
+-            $c.Name = 'D'
+-            $c.Text = $linkMark + [string]$Item.Name + $brokenMark
+-            $c.Tag = $null
+-            $c.ForeColor = [Drawing.Color]::Gray
+-            $c.ToolTipText = ('바로가기 → ' + [string]$Item.Target + "`n대상 폴더에 접근할 수 없습니다 (우클릭 → 하위 폴더 새로 고침으로 다시 확인)")
+-        }
+-        $c.ImageKey = 'L'
+-        return $c
+-    }
+-
+-    $getPh = {
+-        param($n)
+-        foreach ($c in $n.Nodes) { if ([string]$c.Name -eq 'P') { return $c } }
+-        return $null
+-    }
+-
+-    # 노드가 가리키는 폴더 경로 (그룹·자리표시는 빈 문자열)
+-    $nodePath = {
+-        param($n)
+-        if (-not $n) { return '' }
+-        $k = [string]$n.Name
+-        if ($k -eq 'D') { return [string]$n.Tag }
+-        if ($k -eq 'S') {
+-            $sc = Get-FFScope ([string]$n.Tag)
+-            if ($sc -and $sc.Path) { return (Get-FFRootForm $sc.Path) }
+-        }
+-        return ''
+-    }
+-
+-    $nodeLabel = {
+-        param($n)
+-        if ([string]$n.Name -eq 'S') { return (Get-FFName ([string]$n.Tag)) }
+-        return [string]$n.Text
+-    }
+-
+-    $cmpName = {
+-        param([string]$x, [string]$y)
+-        if ($S.Helper) { return [NeKanVF9Tree.DirList]::Compare($x, $y) }
+-        return [string]::Compare($x, $y, [StringComparison]::CurrentCultureIgnoreCase)
+-    }
+-
+-    # 하위 폴더 노드를 이름 순서에 맞는 자리에 끼워 넣는다 (자리표시는 항상 맨 끝)
+-    $insertDir = {
+-        param($parentNode, $node)
+-        $lk = & $isLink $node
+-        $nm = & $segName $node
+-        $at = $parentNode.Nodes.Count
+-        for ($i = 0; $i -lt $parentNode.Nodes.Count; $i++) {
+-            $c = $parentNode.Nodes[$i]
+-            if ([string]$c.Name -eq 'P') { $at = $i; break }
+-            $cl = & $isLink $c
+-            if (-not $lk -and $cl) { $at = $i; break }     # 폴더는 바로가기들보다 앞
+-            if ($lk -and -not $cl) { continue }            # 바로가기는 폴더들 뒤
+-            if ((& $cmpName $nm (& $segName $c)) -lt 0) { $at = $i; break }
+-        }
+-        $parentNode.Nodes.Insert($at, $node)
+-    }
+-
+-    # 체크된 노드를 화면 순서대로 모은다. 체크가 바뀐 뒤 처음 필요할 때만 다시 계산한다.
+-    $scanSel = {
+-        $S.SelNodes.Clear()
+-        $S.SelKeys.Clear()
+-        $stack = New-Object System.Collections.Stack
+-        for ($gi = $tree.Nodes.Count - 1; $gi -ge 0; $gi--) {
+-            $g = $tree.Nodes[$gi]
+-            for ($i = $g.Nodes.Count - 1; $i -ge 0; $i--) { $stack.Push($g.Nodes[$i]) }
+-        }
+-        while ($stack.Count -gt 0) {
+-            $n = $stack.Pop()
+-            if ([string]$n.Name -eq 'P') { continue }
+-            if ($n.Checked -and $n.Tag) { [void]$S.SelNodes.Add($n); [void]$S.SelKeys.Add([string]$n.Tag) }
+-            for ($i = $n.Nodes.Count - 1; $i -ge 0; $i--) { $stack.Push($n.Nodes[$i]) }
+-        }
+-        $S.Dirty = $false
+-    }
+-
+-    # 검색 대상: 체크된 범위의 Id + 체크된 하위 폴더의 전체 경로
+-    $getKeys = {
+-        if ($S.Dirty) { & $scanSel }
+-        return $S.SelKeys.ToArray()
+-    }
+-
+-    # 저장용 체크 상태: 범위 Id 목록 + 하위 폴더 목록 ("범위Id|범위 기준 상대경로" - 드라이브 문자가 바뀌어도 따라가도록)
+-    $getState = {
+-        if ($S.Dirty) { & $scanSel }
+-        $ids = @()
+-        $dirs = @()
+-        foreach ($n in $S.SelNodes) {
+-            if ([string]$n.Name -eq 'S') { $ids += [string]$n.Tag; continue }
+-            $segs = @()
+-            $a = $n
+-            while ($a -and [string]$a.Name -eq 'D') {
+-                $sg = & $segName $a
+-                if (& $isLink $a) { $sg += '.lnk' }
+-                $segs = @($sg) + $segs
+-                $a = $a.Parent
+-            }
+-            if (-not $a -or [string]$a.Name -ne 'S' -or $segs.Count -eq 0) { continue }
+-            $dirs += ([string]$a.Tag + '|' + ($segs -join '\'))
+-        }
+-        return @{ Ids = $ids; Dirs = $dirs }
+-    }
+-
+-    $uncheckBelow = {
+-        param($n)
+-        $stack = New-Object System.Collections.Stack
+-        foreach ($c in $n.Nodes) { $stack.Push($c) }
+-        while ($stack.Count -gt 0) {
+-            $x = $stack.Pop()
+-            if ($x.Checked) { $x.Checked = $false }
+-            foreach ($c in $x.Nodes) { $stack.Push($c) }
+-        }
+-    }
+-
+-    $uncheckAll = {
+-        foreach ($g in $tree.Nodes) {
+-            if ($g.Checked) { $g.Checked = $false }
+-            foreach ($n in $g.Nodes) {
+-                if ($n.Checked) { $n.Checked = $false }
+-                & $uncheckBelow $n
+-            }
+-        }
+-    }
+-
+-    # 그룹의 체크 = 그 그룹의 범위가 모두 체크됨
+-    $syncGroups = {
+-        foreach ($g in $tree.Nodes) {
+-            $allOn = $g.Nodes.Count -gt 0
+-            foreach ($n in $g.Nodes) { if (-not $n.Checked) { $allOn = $false; break } }
+-            if ($g.Checked -ne $allOn) { $g.Checked = $allOn }
+-        }
+-    }
+-
+-    # 안쪽에 체크된 항목이 있는 상위 노드를 파란색으로 표시하고, 머리글에 선택 개수를 보여 준다.
+-    $markSel = {
+-        if ($S.Dirty) { & $scanSel }
+-        foreach ($n in $S.Marked) { $n.ForeColor = [Drawing.Color]::Empty }
+-        $S.Marked.Clear()
+-        $nd = 0
+-        $lines = @()
+-        foreach ($n in $S.SelNodes) {
+-            if ([string]$n.Name -eq 'D') { $nd++ }
+-            if ($lines.Count -lt 25) {
+-                if ([string]$n.Name -eq 'S') { $lines += (Get-FFName ([string]$n.Tag)) } else { $lines += [string]$n.Tag }
+-            }
+-            $p = $n.Parent
+-            while ($p) {
+-                if (-not $p.Checked -and -not $S.Marked.Contains($p)) {
+-                    $p.ForeColor = [Drawing.Color]::RoyalBlue
+-                    [void]$S.Marked.Add($p)
+-                }
+-                $p = $p.Parent
+-            }
+-        }
+-        $ns = $S.SelNodes.Count - $nd
+-        if ($S.SelNodes.Count -eq 0) { $lbScope.Text = '  검색 범위' }
+-        elseif ($nd -eq 0) { $lbScope.Text = ('  검색 범위  ·  범위 {0}' -f $ns) }
+-        else { $lbScope.Text = ('  검색 범위  ·  범위 {0} + 폴더 {1}' -f $ns, $nd) }
+-        if ($S.SelNodes.Count -gt $lines.Count) { $lines += ('… 외 {0}곳' -f ($S.SelNodes.Count - $lines.Count)) }
+-        $tip.SetToolTip($lbScope, ($lines -join "`n"))
+-    }
+-
+-    $refreshNodes = {
+-        foreach ($g in $tree.Nodes) {
+-            foreach ($n in $g.Nodes) {
+-                $sc = Get-FFScope ([string]$n.Tag)
+-                if (-not $sc) { continue }
+-                $t = [string]$sc.Name + (Get-FFNodeSuffix $sc)
+-                if ($n.Text -ne $t) { $n.Text = $t }
+-                $tp = [string]$sc.Path + "`n" + (Get-FFStatusText $sc)
+-                if ($n.ToolTipText -ne $tp) { $n.ToolTipText = $tp }
+-            }
+-        }
+-    }
+-
+-    $buildTree = {
+-        $tree.BeginUpdate()
+-        $tree.Nodes.Clear()
+-        $S.DirLoads.Clear()
+-        $S.Partial.Clear()
+-        $S.Marked.Clear()
+-        $groups = @{}
+-        foreach ($sc in $NKFFScopes) {
+-            if (-not $sc.Show -or -not $sc.Path) { continue }
+-            $g = [string]$sc.Group
+-            if (-not $g) { $g = '기타' }
+-            if (-not $groups.ContainsKey($g)) {
+-                $gn = $tree.Nodes.Add([string]$g)
+-                $gn.Name = 'G'
+-                $gn.Tag = $null
+-                $groups[$g] = $gn
+-            }
+-            $n = $groups[$g].Nodes.Add([string]$sc.Name)
+-            $n.Name = 'S'
+-            $n.Tag = [string]$sc.Id
+-            [void]$n.Nodes.Add((& $newPh))
+-        }
+-        foreach ($gn in $tree.Nodes) { $gn.Expand() }     # 그룹만 펼친다 (범위 아래는 사용자가 펼칠 때 읽음)
+-        $tree.EndUpdate()
+-        $S.Dirty = $true
+-        & $refreshNodes
+-    }
+-
+-    # 범위(S) 체크를 적용한다.
+-    $applyKeys = {
+-        param($KeyList)
+-        $want = @{}
+-        foreach ($x in @($KeyList)) { if ($x) { $want[[string]$x] = $true } }
+-        $S.Guard = $true
+-        try {
+-            foreach ($g in $tree.Nodes) {
+-                $allOn = $g.Nodes.Count -gt 0
+-                foreach ($n in $g.Nodes) {
+-                    $n.Checked = $want.ContainsKey([string]$n.Tag)
+-                    if (-not $n.Checked) { $allOn = $false }
+-                }
+-                $g.Checked = $allOn
+-            }
+-        }
+-        finally { $S.Guard = $false }
+-        $S.Dirty = $true
+-    }
+-
+-    # 하위 폴더(D) 체크를 적용한다. 폴더를 읽지 않고 경로만으로 노드를 만들어 체크하고, 그 경로까지만 펼쳐 보인다.
+-    #   항목 형식: "범위Id|범위 기준 상대경로" (바로가기 칸은 "이름.lnk" → 그 바로가기의 원래 폴더로 이어 감)
+-    $applyDirs = {
+-        param($DirList)
+-        $byId = @{}
+-        foreach ($g in $tree.Nodes) { foreach ($n in $g.Nodes) { $byId[[string]$n.Tag] = $n } }
+-        $S.Guard = $true
+-        $S.NoLoad = $true
+-        $tree.BeginUpdate()
+-        try {
+-            foreach ($d in @($DirList)) {
+-                $t = [string]$d
+-                $ix = $t.IndexOf('|')
+-                if ($ix -lt 1 -or $ix -ge ($t.Length - 1)) { continue }
+-                $cur = $byId[$t.Substring(0, $ix)]
+-                if (-not $cur -or $cur.Checked) { continue }       # 범위가 없어졌거나, 범위 전체가 이미 선택됨
+-                $path = & $nodePath $cur
+-                if (-not $path) { continue }
+-                $ok = $true
+-                foreach ($part in $t.Substring($ix + 1).Split('\')) {
+-                    if (-not $part) { continue }
+-                    if ($part -match '[:/<>?"*|]|[ .]$|\.lnk$') { $ok = $false; break }
+-                    $lk = $part.EndsWith('.lnk', [StringComparison]::OrdinalIgnoreCase)
+-                    $nm = $part
+-                    if ($lk) { $nm = $part.Substring(0, $part.Length - 4) }
+-                    $next = $null
+-                    foreach ($c in $cur.Nodes) {
+-                        if ([string]$c.Name -ne 'D' -or (& $isLink $c) -ne $lk) { continue }
+-                        if ((& $segName $c).Equals($nm, [StringComparison]::OrdinalIgnoreCase)) { $next = $c; break }
+-                    }
+-                    if (-not $next) {
+-                        if (-not (& $getPh $cur)) { $ok = $false; break }   # 이미 다 읽은 폴더에 없으면 사라진 폴더
+-                        if ($lk) {
+-                            # 바로가기: .lnk 하나만 읽어 원래 폴더를 찾는다 (폴더 전체는 읽지 않음)
+-                            $li = $null
+-                            if ($S.Helper) { try { $li = [NeKanVF9Tree.DirList]::Resolve([NeKanVF9Engine.Util]::Join($path, $part), $false) } catch { } }
+-                            if (-not $li -or [int]$li.Kind -ne 1) { $ok = $false; break }
+-                            $next = & $newLink $li
+-                        }
+-                        else { $next = & $newDir $nm ([NeKanVF9Engine.Util]::Join($path, $nm)) }
+-                        & $insertDir $cur $next
+-                    }
+-                    if ($next.Checked) { $ok = $false; break }              # 상위 폴더가 이미 선택됨
+-                    if (-not $next.Tag) { $ok = $false; break }             # 연결 안 된 바로가기
+-                    $path = [string]$next.Tag
+-                    $cur = $next
+-                }
+-                if (-not $ok -or [string]$cur.Name -ne 'D') { continue }
+-                $cur.Checked = $true
+-                & $uncheckBelow $cur
+-                $p = $cur.Parent
+-                while ($p -and [string]$p.Name -ne 'G') {
+-                    if (-not $S.Partial.Contains($p) -and (& $getPh $p)) { [void]$S.Partial.Add($p) }
+-                    $p.Expand()
+-                    $p = $p.Parent
+-                }
+-            }
+-        }
+-        finally {
+-            $tree.EndUpdate()
+-            $S.NoLoad = $false
+-            $S.Guard = $false
+-        }
+-        $S.Dirty = $true
+-    }
+-
+-    # 트리를 다시 그리면서 체크 상태를 유지한다. $NewKey 를 주면 그 범위도 체크한다.
+-    $rebuildTree = {
+-        param($NewKey)
+-        $stt = & $getState
+-        $ids = @($stt.Ids)
+-        if ($NewKey) { $ids += [string]$NewKey }
+-        $dirs = @($stt.Dirs)
+-        & $buildTree
+-        & $applyKeys $ids
+-        & $applyDirs $dirs
+-        & $markSel
+-    }
+-
+-    # 읽어 온 하위 폴더 목록을 노드에 반영한다. (이미 있는 노드는 그대로 두고, 새 폴더는 끼워 넣고, 없어진 폴더는 뺀다)
+-    $finishLoad = {
+-        param($n, $job)
+-        $ph = & $getPh $n
+-        if ($job.Error) {
+-            if ($ph) { $ph.Text = '(읽지 못함 · 누르면 다시 시도)' }
+-            $st1.Text = ('폴더 목록을 읽지 못했습니다: {0}   ({1})' -f (& $nodePath $n), [string]$job.Error)
+-            return
+-        }
+-        $base = & $nodePath $n
+-        if (-not $base) { return }
+-        $names = @($job.Dirs)
+-        $links = @($job.LinkList)
+-        # 이미 있는 노드 (체크 상태를 되살리며 경로만으로 만들어 둔 것 등). 폴더는 "d:이름", 바로가기는 "l:이름" 으로 찾는다.
+-        $old = New-Object System.Collections.ArrayList
+-        $have = @{}
+-        foreach ($c in $n.Nodes) {
+-            if ([string]$c.Name -ne 'D') { continue }
+-            [void]$old.Add($c)
+-            if (& $isLink $c) { $have['l:' + (& $segName $c)] = $c } else { $have['d:' + [string]$c.Text] = $c }
+-        }
+-        $before = @(& $getKeys).Count
+-        $wasOpen = [bool]$n.IsExpanded
+-        $S.Guard = $true
+-        $S.NoLoad = $true
+-        $tree.BeginUpdate()
+-        try {
+-            # 자리표시는 맨 끝에 있다. 새 노드를 먼저 넣고 자리표시를 나중에 뺀다 (자식이 0개가 되는 순간이 없게)
+-            if ($old.Count -eq 0) {
+-                $arr = New-Object System.Collections.ArrayList
+-                foreach ($nm in $names) { [void]$arr.Add((& $newDir $nm ([NeKanVF9Engine.Util]::Join($base, $nm)))) }
+-                foreach ($li in $links) { [void]$arr.Add((& $newLink $li)) }
+-                if ($arr.Count -gt 0) { $n.Nodes.AddRange([Windows.Forms.TreeNode[]]$arr.ToArray()) }
+-            }
+-            else {
+-                $seen = @{}
+-                $at = 0
+-                foreach ($nm in $names) {
+-                    $key = 'd:' + $nm
+-                    $seen[$key] = $true
+-                    $c = $have[$key]
+-                    if ($c) {
+-                        $ix = $n.Nodes.IndexOf($c)
+-                        if ($ix -ge $at) { $at = $ix + 1 }
+-                    }
+-                    else {
+-                        $n.Nodes.Insert($at, (& $newDir $nm ([NeKanVF9Engine.Util]::Join($base, $nm))))
+-                        $at++
+-                    }
+-                }
+-                foreach ($li in $links) {
+-                    $key = 'l:' + [string]$li.Name
+-                    $seen[$key] = $true
+-                    $c = $have[$key]
+-                    $tg = ''
+-                    if ([int]$li.Kind -eq 1) { $tg = [string]$li.Target }
+-                    if ($c -and [string]$c.Tag -ne $tg) { $n.Nodes.Remove($c); $c = $null }   # 대상이 바뀌었거나 연결 상태가 바뀜
+-                    if ($c) {
+-                        $ix = $n.Nodes.IndexOf($c)
+-                        if ($ix -ge $at) { $at = $ix + 1 }
+-                    }
+-                    else {
+-                        $n.Nodes.Insert($at, (& $newLink $li))
+-                        $at++
+-                    }
+-                }
+-                foreach ($c in $old) {
+-                    $key = 'd:' + [string]$c.Text
+-                    if (& $isLink $c) { $key = 'l:' + (& $segName $c) }
+-                    if (-not $seen.ContainsKey($key) -and $c.Parent) { $n.Nodes.Remove($c) }
+-                }
+-            }
+-            if ($ph) { $n.Nodes.Remove($ph) }
+-            if ($wasOpen -and -not $n.IsExpanded -and $n.Nodes.Count -gt 0) { $n.Expand() }
+-        }
+-        finally {
+-            $tree.EndUpdate()
+-            $S.NoLoad = $false
+-            $S.Guard = $false
+-        }
+-        if ($S.Partial.Contains($n)) { $S.Partial.Remove($n) }
+-        $S.Dirty = $true
+-        $after = @(& $getKeys).Count
+-        & $markSel
+-        if ($after -lt $before) {
+-            $st1.Text = ('없어진 폴더의 선택을 풀었습니다 ({0}곳): {1}' -f ($before - $after), $base)
+-            & $ensureIdx
+-        }
+-        elseif ($names.Count -eq 0 -and $links.Count -eq 0) { $st1.Text = ('하위 폴더가 없습니다: ' + $base) }
+-    }
+-
+-    # 노드의 하위 폴더(한 단계)를 읽기 시작한다. 150ms 안에 끝나면 그 자리에서 반영하고, 아니면 배경에서 이어 읽는다.
+-    #   $Force: 이미 읽은 노드도 다시 읽는다 (새로 고침)
+-    $startLoad = {
+-        param($n, [bool]$Force)
+-        if (-not $n) { return }
+-        $k = [string]$n.Name
+-        if ($k -ne 'S' -and $k -ne 'D') { return }
+-        $ph = & $getPh $n
+-        if (-not $ph -and -not $Force) { return }
+-        foreach ($l in $S.DirLoads) { if ([object]::ReferenceEquals($l.Node, $n)) { return } }
+-        $p = & $nodePath $n
+-        if (-not $p) { return }
+-        if ($ph) { $ph.Text = '불러오는 중…' }
+-        # 검색에서 건너뛰는 폴더는 트리에도 보이지 않게 한다
+-        $skip = New-Object System.Collections.ArrayList
+-        foreach ($x in $NKFFCfg.Exclude) { if ($x) { [void]$skip.Add([string]$x) } }
+-        if (Test-FFLocal $p) {
+-            foreach ($x in $NKFFLocalSkipNames) { [void]$skip.Add([string]$x) }
+-            if ($p -match '^[A-Za-z]:\\?$') { foreach ($x in $NKFFLocalSkip) { [void]$skip.Add([string]$x) } }
+-        }
+-        if ($S.Helper) {
+-            $job = [NeKanVF9Tree.DirList]::Begin($p, [string[]]$skip.ToArray(), $Force)
+-            if ($job.Wait(150)) { & $finishLoad $n $job; return }
+-            [void]$S.DirLoads.Add(@{ Node = $n; Job = $job })
+-            $dirTimer.Start()
+-            return
+-        }
+-        # 트리 도우미(C#)를 쓸 수 없을 때: 그 자리에서 바로 읽는다
+-        $job = @{ Error = $null; Dirs = @(); LinkList = @() }
+-        try {
+-            $list = @()
+-            foreach ($d in [System.IO.Directory]::GetDirectories($p)) {
+-                $nm = [System.IO.Path]::GetFileName($d)
+-                if ($nm -and -not ($skip -contains $nm)) { $list += $nm }
+-            }
+-            $job.Dirs = @($list | Sort-Object)
+-        }
+-        catch { $job.Error = $_.Exception.Message }
+-        & $finishLoad $n $job
+-    }
+-
+-    # "… 나머지 폴더 보기" 를 눌렀을 때: 그 폴더 전체를 읽어 보여 준다.
+-    $loadRest = {
+-        param($n)
+-        if (-not $n) { return }
+-        if ($S.Partial.Contains($n)) { $S.Partial.Remove($n) }
+-        & $startLoad $n $false
+-    }
+-
+-    # 체크가 바뀐 뒤: 표시를 고치고, 선택된 곳의 색인을 준비한다.
+-    $afterSel = {
+-        & $markSel
+-        & $ensureIdx
+-    }
+-
+-    $idxStatus = {
+-        $parts = @()
+-        if ($NKFFRt.Loads.Count -gt 0) { $parts += '색인 불러오는 중' }
+-        if ($parts.Count -gt 0) { $st2.Text = ('색인: ' + ($parts -join ' · ')) } else { $st2.Text = '색인 읽기 전용' }
+-        $sel = @(& $getKeys)
+-        if ($sel.Count -eq 0) { $st3.Text = '검색 수준 -'; $st3.ToolTipText = '범위를 선택하십시오.'; return }
+-        $cov = Get-FFCoverage $sel
+-        if (-not $cov) { $st3.Text = '검색 수준 -'; $st3.ToolTipText = ''; return }
+-        $st3.Text = ('검색 수준 {0}%' -f $cov.Pct)
+-        $st3.ToolTipText = ('선택한 범위 중 색인으로 즉시 찾는 비율 (클릭하면 자세히)' + "`n" + ($cov.Lines -join "`n"))
+-    }
+-
+-    # 선택한 범위의 기존 색인만 미리 읽는다.
+-    $ensureIdx = {
+-        if ($S.Guard) { return }
+-        $req = @()
+-        foreach ($id in @(& $getKeys)) {
+-            $sc = Get-FFScope $id
+-            $path = [string]$id                 # 범위 Id 가 아니면 하위 폴더의 경로다
+-            if ($sc) { $path = [string]$sc.Path }
+-            if (-not $path) { continue }
+-            $o = Get-FFOwner $path
+-            if (-not $o) { continue }
+-            $NKFFRt.Want[[string]$o.Id] = $true
+-            $m = Get-FFMeta $o.Id
+-            if ($m) { Start-FFLoad $o.Id }
+-        }
+-        & $idxStatus
+-    }
+-
+-    # 기존 UI 설정 복원
+-    $setFile = $null
+-    $dd = Get-FFDataDir
+-    if ($dd) { $setFile = Join-Path $dd 'ui6.json' }
+-
+-    $loadUi = {
+-        $first = $true
+-        if ($setFile -and (Test-Path -LiteralPath $setFile)) {
+-            try {
+-                $o = ConvertFrom-Json -InputObject (Get-Content -LiteralPath $setFile -Raw -Encoding UTF8)
+-                $keys = @($o.Keys | ForEach-Object { [string]$_ })
+-                & $applyKeys $keys
+-                $dirs = @($o.Dirs | ForEach-Object { [string]$_ })
+-                & $applyDirs $dirs
+-                if ($o.LW -ge 180 -and $o.LW -le 900) { $left.Width = [int]$o.LW }
+-                if ($null -ne $o.Ext -and $o.Ext -ge 0) { $cmbE.SelectedIndex = [int]$o.Ext }
+-                if ($null -ne $o.Max -and $o.Max -ge 0) { $cmbM.SelectedIndex = [int]$o.Max }
+-                if ($null -ne $o.Days -and $o.Days -ge 0) { $cmbD.SelectedIndex = [int]$o.Days }
+-                if ($null -ne $o.File) { $chkF.Checked = [bool]$o.File }
+-                if ($null -ne $o.Dir) { $chkD.Checked = [bool]$o.Dir }
+-                if ($o.Mode -eq 'idx') { $rbIdx.Checked = $true }
+-                elseif ($o.Mode -eq 'live') { $rbLive.Checked = $true }
+-                else { $rbAuto.Checked = $true }
+-                if ($o.W -gt 700 -and $o.H -gt 400) { $F.Size = New-Object Drawing.Size([int]$o.W, [int]$o.H) }
+-                if ($o.Paths) { foreach ($pp in @($o.Paths)) { if ($pp) { [void]$cmbP.Items.Add([string]$pp) } } }
+-                $first = $false
+-            }
+-            catch { $S.Guard = $false }
+-        }
+-        if ($first) {
+-            # 처음에는 드라이브 그룹 전체를 선택해 둔다
+-            $S.Guard = $true
+-            foreach ($g in $tree.Nodes) {
+-                if ([string]$g.Text -eq '드라이브') { $g.Checked = $true; foreach ($n in $g.Nodes) { $n.Checked = $true } }
+-            }
+-            $S.Guard = $false
+-        }
+-    }
+-
+-    # ---- 결과 표시 ----
+-    $addRow = {
+-        param($r)
+-        $it = New-Object Windows.Forms.ListViewItem ([string]$r.Name)
+-        [void]$it.SubItems.Add($(if ($r.Modified) { '{0:yy-MM-dd HH:mm}' -f $r.Modified } else { '' }))
+-        [void]$it.SubItems.Add($(if ($null -ne $r.SizeKB) { '{0:N0}' -f $r.SizeKB } else { '' }))
+-        [void]$it.SubItems.Add([string]$r.Path)
+-        $it.Tag = [string]$r.Path
+-        $it.Name = [string]$r.Type
+-        if ($r.Type -eq 'DIR') { $it.ForeColor = [Drawing.Color]::DarkGoldenrod }
+-        [void]$lv.Items.Add($it)
+-    }
+-
+-    $redraw = {
+-        $v = $S.Rows.ToArray()
+-        $filt = $txtFil.Text
+-        if ($filt) {
+-            $pat = '*' + [System.Management.Automation.WildcardPattern]::Escape($filt) + '*'
+-            $v = @($v | Where-Object { $_.Name -like $pat -or $_.Path -like $pat })
+-        }
+-        if ($S.SortCol -ge 0) {
+-            $prop = @('Name', 'Modified', 'SizeKB', 'Path')[$S.SortCol]
+-            $v = @($v | Sort-Object $prop -Descending:$S.SortDesc)
+-        }
+-        $lv.BeginUpdate(); $lv.Items.Clear()
+-        foreach ($r in $v) { & $addRow $r }
+-        $lv.EndUpdate()
+-    }
+-
+-    # ---- 검색 ----
+-    $getOpts = {
+-        $exts = switch ($cmbE.SelectedItem) {
+-            '엑셀' { @('.xlsx', '.xls', '.xlsm') }
+-            'PDF' { @('.pdf') }
+-            '한글' { @('.hwp', '.hwpx') }
+-            '워드' { @('.docx', '.doc') }
+-            'PPT' { @('.pptx', '.ppt') }
+-            default { @() }
+-        }
+-        $max = switch ($cmbM.SelectedItem) {
+-            '100' { 100 } '300' { 300 } '1000' { 1000 } '5000' { 5000 } default { 0 }
+-        }
+-        $days = switch ($cmbD.SelectedItem) {
+-            '1주' { 7 } '1개월' { 30 } '6개월' { 180 } '1년' { 365 } default { 0 }
+-        }
+-        return @{ Exts = @($exts); Max = $max; Days = $days; WantFile = $chkF.Checked; WantDir = $chkD.Checked }
+-    }
+-
+-    $doSearch = {
+-        if ($S.Busy) { return }
+-        $qs = $txtQ.Text.Trim()
+-        if (-not $qs) { $st1.Text = '검색어를 입력하십시오.'; return }
+-        $sel = @(& $getKeys)
+-        $ps = $cmbP.Text.Trim()
+-
+-        # 경로 칸에 실제 존재하는 절대경로를 넣었다면 그 폴더를 범위로 삼는다.
+-        $rootOverride = $null
+-        $pq = $null
+-        if ($ps) {
+-            $cand = Get-FFRootForm $ps
+-            if ($cand -match '^(?:[A-Za-z]:|/)' -or $cand.StartsWith('\')) {
+-                try { $cand = ConvertTo-NKPath $cand }
+-                catch { $st1.Text = '검색 경로를 확인하세요.'; return }
+-                if (![IO.Directory]::Exists($cand)) { $st1.Text = '검색 폴더가 없거나 접근할 수 없습니다.'; return }
+-                $rootOverride = $cand
+-            }
+-            else { $pq = [NeKanVF9Engine.Query]::Parse($ps) }
+-        }
+-        $targets = @()
+-        if ($rootOverride) { $targets = @($rootOverride) } else { $targets = $sel }
+-        if ($targets.Count -eq 0) { $st1.Text = '왼쪽에서 검색 범위를 선택하거나 경로를 입력하십시오.'; return }
+-
+-        $o = & $getOpts
+-        if (-not $o.WantFile -and -not $o.WantDir) { $st1.Text = '파일 또는 폴더 중 하나는 선택해야 합니다.'; return }
+-        $q = [NeKanVF9Engine.Query]::Parse($qs)
+-        $mode = 'auto'
+-        if ($rbIdx.Checked) { $mode = 'idx' } elseif ($rbLive.Checked) { $mode = 'live' }
+-        $plan = Get-FFPlan -Targets $targets -Mode $mode
+-        $cut = [long]0
+-        if ($o.Days -gt 0) { $cut = (Get-Date).AddDays(-$o.Days).Ticks }
+-
+-        $note = ''
+-        if ($rootOverride) { $note = "  [경로: $rootOverride]" }
+-        elseif ($pq) { $note = "  [경로 포함: $ps]" }
+-        $nLink = @(Expand-FFLinkTargets $targets).Count - @($targets).Count
+-        if ($nLink -gt 0) { $note += ('  [바로가기 대상 {0}곳 포함]' -f $nLink) }
+-        $S.Note = $note
+-        $S.CovText = ''
+-        $cov = Get-FFCoverage @(Expand-FFLinkTargets $targets)
+-        if ($cov -and $mode -ne 'live') { $S.CovText = ('  ·  검색 수준 {0}%' -f $cov.Pct) }
+-
+-        $S.Rows.Clear(); $lv.Items.Clear()
+-        $S.Busy = $true
+-        $S.Live = $false
+-        $S.IdxCount = 0
+-        $btnGo.Enabled = $false
+-        try {
+-            $msg = ''
+-            if ($plan.Idx.Count -gt 0) {
+-                $st1.Text = '색인 검색 중... (처음 한 번은 색인을 메모리에 올리느라 몇 초 걸릴 수 있습니다)'
+-                $st1.GetCurrentParent().Refresh()
+-                $sw = [System.Diagnostics.Stopwatch]::StartNew()
+-                $rows = Invoke-FFIndexSearch -Plan $plan -Q $q -PQ $pq -Exts $o.Exts -WantFile $o.WantFile -WantDir $o.WantDir -Max $o.Max -Cut $cut -Pump $S.Pump
+-                foreach ($r in $rows) { [void]$S.Rows.Add($r) }
+-                $sw.Stop()
+-                $S.IdxCount = $S.Rows.Count
+-                & $redraw
+-                $msg = ('색인 {0}건 / {1:N0}ms' -f $S.IdxCount, $sw.Elapsed.TotalMilliseconds)
+-            }
+-            if ($plan.Missing.Count -gt 0) { $msg += ('   색인 없는 범위 제외: ' + ($plan.Missing -join ', ')) }
+-            $remain = 0
+-            if ($o.Max -gt 0) { $remain = $o.Max - $S.Rows.Count }
+-            if ($plan.Live.Count -gt 0) {
+-                if ($o.Max -gt 0 -and $remain -le 0) { $msg += '   (최대 건수에 도달해 실시간 보충 생략)' }
+-                else {
+-                    $S.Scan = Start-FFLive -Roots $plan.Live -Q $q -PQ $pq -Exts $o.Exts -WantFile $o.WantFile -WantDir $o.WantDir -Max $remain -Cut $cut
+-                    $S.Live = $true
+-                    $S.LiveMsg = $msg
+-                    $btnStop.Enabled = $true
+-                    $st1.Text = ('실시간 검색 중... (색인 없는 범위: ' + ($plan.Live -join ', ') + ')  [중지] 가능' + $note)
+-                    return   # 나머지는 타이머가 수집
+-                }
+-            }
+-            if (-not $msg) { $msg = '검색할 대상이 없습니다.' }
+-            $st1.Text = $msg + $S.CovText + $note
+-            if ($S.Rows.Count -eq 0) { $st1.Text += '   조건을 넓혀 보십시오.' }
+-        }
+-        catch {
+-            $st1.Text = '검색 오류: ' + $_.Exception.Message
+-        }
+-        finally {
+-            if (-not $S.Live) { $S.Busy = $false; $btnGo.Enabled = $true }
+-        }
+-    }
+-
+-    $pushPathHistory = {
+-        param($p)
+-        if (-not $p) { return }
+-        $i = $cmbP.Items.IndexOf($p)
+-        if ($i -ge 0) { $cmbP.Items.RemoveAt($i) }
+-        $cmbP.Items.Insert(0, $p)
+-        while ($cmbP.Items.Count -gt 12) { $cmbP.Items.RemoveAt($cmbP.Items.Count - 1) }
+-    }
+-
+-    $btnPick.Add_Click({
+-            $fb = New-Object Windows.Forms.FolderBrowserDialog
+-            $fb.Description = '이 폴더 안에서만 찾습니다.'
+-            $fb.ShowNewFolderButton = $false
+-            if ($fb.ShowDialog() -eq 'OK') { $cmbP.Text = Get-FFRootForm $fb.SelectedPath; & $pushPathHistory $cmbP.Text }
+-            $fb.Dispose()
+-        })
+-    $btnClr.Add_Click({ $cmbP.Text = ''; $st1.Text = '경로 조건을 해제했습니다.' })
+-    $btnGo.Add_Click($doSearch)
+-    $txtQ.Add_KeyDown({
+-            param($sender, $e)
+-            if ($e.KeyCode -eq 'Down' -and $lv.Items.Count) {
+-                $e.SuppressKeyPress = $true
+-                [void]$lv.Focus()
+-                $lv.SelectedItems.Clear()
+-                $lv.Items[0].Selected = $true
+-                $lv.Items[0].Focused = $true
+-                $lv.Items[0].EnsureVisible()
+-                return
+-            }
+-            if ($e.KeyCode -eq 'Enter') {
+-                $e.SuppressKeyPress = $true
+-                if ($cmbP.Text.Trim()) { & $pushPathHistory $cmbP.Text.Trim() }
+-                & $doSearch
+-            }
+-        })
+-    $cmbP.Add_KeyDown({
+-            param($sender, $e)
+-            if ($e.KeyCode -eq 'Enter') { $e.SuppressKeyPress = $true; & $pushPathHistory $cmbP.Text.Trim(); & $doSearch }
+-        })
+-    $btnStop.Add_Click({ if ($S.Scan) { $S.Scan.Stop = $true } })
+-
+-    # 체크 규칙: "체크한 곳만 찾는다".
+-    #   - 하위 폴더를 체크하면 상위(범위·폴더)의 체크를 풀고, 상위를 체크하면 그 아래의 체크를 푼다
+-    #   - 그룹을 체크하면 그 그룹의 범위를 모두 체크한다
+-    $tree.Add_AfterCheck({
+-            param($sender, $e)
+-            $S.Dirty = $true
+-            if ($S.Guard) { return }
+-            try {
+-                $n = $e.Node
+-                $k = [string]$n.Name
+-                $note = ''
+-                $S.Guard = $true
+-                try {
+-                    if ($k -eq 'P') { $n.Checked = $false }
+-                    elseif ($k -eq 'D' -and -not $n.Tag) { $n.Checked = $false; $note = '#broken' }
+-                    elseif ($k -eq 'G') {
+-                        foreach ($c in $n.Nodes) {
+-                            $c.Checked = $n.Checked
+-                            if ($n.Checked) { & $uncheckBelow $c }
+-                        }
+-                    }
+-                    else {
+-                        if ($n.Checked) {
+-                            & $uncheckBelow $n
+-                            $p = $n.Parent
+-                            while ($p) {
+-                                if ($p.Checked) {
+-                                    if ([string]$p.Name -ne 'G') { $note = & $nodeLabel $p }
+-                                    $p.Checked = $false
+-                                }
+-                                $p = $p.Parent
+-                            }
+-                        }
+-                        & $syncGroups
+-                    }
+-                }
+-                finally { $S.Guard = $false }
+-                if ($k -eq 'P') { & $loadRest $n.Parent; return }
+-                if ($note -eq '#broken') { $st1.Text = '이 바로가기는 대상 폴더에 접근할 수 없어 고를 수 없습니다. (우클릭 → 하위 폴더 새로 고침으로 다시 확인)'; return }
+-                & $afterSel
+-                if ($note) { $st1.Text = ('상위 [{0}] 의 전체 선택을 풀고 체크한 폴더만 남겼습니다.   (이 폴더 하나만 찾으려면: 우클릭 → 이 범위만 선택)' -f $note) }
+-            }
+-            catch { $st1.Text = "오류: $($_.Exception.Message)" }
+-        })
+-    # (+) 를 눌러 펼칠 때 그 폴더의 하위 폴더를 읽는다.
+-    $tree.Add_BeforeExpand({
+-            param($sender, $e)
+-            if ($S.NoLoad) { return }
+-            try {
+-                $k = [string]$e.Node.Name
+-                if ($k -ne 'S' -and $k -ne 'D') { return }
+-                if ($S.Partial.Contains($e.Node)) { return }     # 체크한 경로만 보여 주는 중 → "… 나머지 폴더 보기" 로 읽는다
+-                & $startLoad $e.Node $false
+-            }
+-            catch { $st1.Text = "오류: $($_.Exception.Message)" }
+-        })
+-    $tree.Add_AfterCollapse({
+-            param($sender, $e)
+-            if ($S.Partial.Contains($e.Node)) { $S.Partial.Remove($e.Node) }   # 접었다가 다시 펼치면 전체를 읽는다
+-        })
+-    $tree.Add_NodeMouseClick({
+-            param($sender, $e)
+-            if ($e.Button -eq [Windows.Forms.MouseButtons]::Right) { $tree.SelectedNode = $e.Node; return }
+-            try { if ([string]$e.Node.Name -eq 'P') { & $loadRest $e.Node.Parent } }
+-            catch { $st1.Text = "오류: $($_.Exception.Message)" }
+-        })
+-
+-    $tcm = New-Object Windows.Forms.ContextMenuStrip
+-    [void]$tcm.Items.Add('이 범위만 선택', $null, {
+-            $n = $tree.SelectedNode
+-            if (-not $n -or [string]$n.Name -eq 'P') { return }
+-            $S.Guard = $true
+-            try {
+-                & $uncheckAll
+-                $n.Checked = $true
+-                if ([string]$n.Name -eq 'G') { foreach ($c in $n.Nodes) { $c.Checked = $true } }
+-                & $syncGroups
+-            }
+-            finally { $S.Guard = $false }
+-            $S.Dirty = $true
+-            & $afterSel
+-        })
+-    [void]$tcm.Items.Add('하위 폴더 새로 고침', $null, {
+-            $n = $tree.SelectedNode
+-            if ($n -and [string]$n.Name -eq 'P') { $n = $n.Parent }
+-            if ($n -and [string]$n.Name -eq 'D' -and -not $n.Tag) { $n = $n.Parent }   # 연결 안 된 바로가기 → 그 바로가기가 있는 폴더를 다시 읽는다
+-            if (-not $n -or ([string]$n.Name -ne 'S' -and [string]$n.Name -ne 'D')) { $st1.Text = '범위나 폴더를 먼저 고르십시오.'; return }
+-            if ($S.Partial.Contains($n)) { $S.Partial.Remove($n) }
+-            & $startLoad $n $true
+-            $n.Expand()
+-        })
+-    [void]$tcm.Items.Add('네칸에서 열기', $null, {
+-            $p = & $nodePath $tree.SelectedNode
+-            if (-not $p) { return }
+-            $script:NKPickedPath = $p; $script:NKPickedIsDir = $true; $F.Close()
+-        })
+-    [void]$tcm.Items.Add('경로 복사', $null, {
+-            $p = & $nodePath $tree.SelectedNode
+-            if ($p) { [Windows.Forms.Clipboard]::SetText($p) }
+-        })
+-    $tree.ContextMenuStrip = $tcm
+-
+-    $btnAll.Add_Click({
+-            $S.Guard = $true
+-            try {
+-                & $uncheckAll
+-                foreach ($g in $tree.Nodes) { $g.Checked = $true; foreach ($n in $g.Nodes) { $n.Checked = $true } }
+-            }
+-            finally { $S.Guard = $false }
+-            $S.Dirty = $true
+-            & $afterSel
+-        })
+-    $btnNone.Add_Click({
+-            $S.Guard = $true
+-            try { & $uncheckAll }
+-            finally { $S.Guard = $false }
+-            $S.Dirty = $true
+-            & $markSel
+-            & $idxStatus
+-        })
+-
+-    $st3.Add_Click({
+-            $sel = @(& $getKeys)
+-            if ($sel.Count -eq 0) { return }
+-            $cov = Get-FFCoverage $sel
+-            if (-not $cov) { return }
+-            $txt = ('검색 수준 {0}%' -f $cov.Pct) + "`n`n" + '선택한 범위 중 "지금 색인으로 즉시 찾을 수 있는" 비율입니다.' + "`n" +
+-            '직전 색인 건수를 가중치로 씁니다. 색인이 없는 부분은 [자동] 모드에서 실시간으로 이어서 찾습니다.' + "`n`n" + ($cov.Lines -join "`n")
+-            [void][Windows.Forms.MessageBox]::Show($txt, '검색 수준')
+-        })
+-
+-    $btnCsv.Add_Click({
+-            if ($S.Rows.Count -eq 0) { $st1.Text = '내보낼 결과가 없습니다.'; return }
+-            $dlg = New-Object Windows.Forms.SaveFileDialog
+-            $dlg.Filter = 'CSV 파일|*.csv'
+-            $dlg.FileName = ('findall_{0:yyyyMMdd_HHmm}.csv' -f (Get-Date))
+-            if ($dlg.ShowDialog() -eq 'OK') {
+-                try {
+-                    if ([IO.Path]::GetExtension($dlg.FileName) -ne '.csv' -or
+-                        ($dd -and [IO.Path]::GetFullPath($dlg.FileName).StartsWith(($dd + '\'),[StringComparison]::OrdinalIgnoreCase))) {
+-                        throw 'FindAll 데이터 폴더 밖에 .csv로 저장하세요.'
+-                    }
+-                    $S.Rows.ToArray() | Select-Object Type, Name, SizeKB, Modified, Path |
+-                        Export-Csv -LiteralPath $dlg.FileName -Encoding UTF8 -NoTypeInformation
+-                    $st1.Text = "저장 완료: $($dlg.FileName)"
+-                }
+-                catch { $st1.Text = "저장 실패: $($_.Exception.Message)" }
+-            }
+-            $dlg.Dispose()
+-        })
+-
+-    $txtFil.Add_TextChanged($redraw)
+-
+-    $lv.Add_ColumnClick({
+-            param($sender, $e)
+-            if ($S.SortCol -eq $e.Column) { $S.SortDesc = -not $S.SortDesc } else { $S.SortCol = $e.Column; $S.SortDesc = $true }
+-            & $redraw
+-        })
+-
+-    $openSel = {
+-        if (!$lv.SelectedItems.Count) { return }
+-        $picked = $lv.SelectedItems[0]
+-        $script:NKPickedPath = [string]$picked.Tag
+-        $script:NKPickedIsDir = $picked.Name -eq 'DIR'
+-        $F.Close()
+-    }
+-    $copyPath = { if ($lv.SelectedItems.Count) { [Windows.Forms.Clipboard]::SetText([string]$lv.SelectedItems[0].Tag) } }
+-    $drillIn = {
+-        if (-not $lv.SelectedItems.Count) { return }
+-        $p = [string]$lv.SelectedItems[0].Tag
+-        if (-not (Test-Path -LiteralPath $p -PathType Container)) { $p = Split-Path $p -Parent }
+-        $cmbP.Text = $p
+-        & $pushPathHistory $p
+-        & $doSearch
+-    }
+-    $lv.Add_DoubleClick($openSel)
+-    $lv.Add_KeyDown({
+-            param($sender, $e)
+-            if ($e.KeyCode -eq 'Enter') { $e.SuppressKeyPress = $true; & $openSel }
+-            if ($e.Control -and $e.KeyCode -eq 'C') { & $copyPath }
+-        })
+-
+-    $cm = New-Object Windows.Forms.ContextMenuStrip
+-    [void]$cm.Items.Add('네칸에서 위치 열기', $null, $openSel)
+-    [void]$cm.Items.Add('경로 복사', $null, $copyPath)
+-    [void]$cm.Items.Add('이 폴더에서 다시 검색', $null, $drillIn)
+-    $lv.ContextMenuStrip = $cm
+-
+-    # ---- 타이머 ----
+-    $timer = New-Object Windows.Forms.Timer
+-    $timer.Interval = 300
+-    $timer.Add_Tick({
+-            try {
+-                # 실시간 검색 수집
+-                if ($S.Scan) {
+-                    $sc = $S.Scan
+-                    $done = $sc.Done
+-                    $n = 0
+-                    $item = $null
+-                    while ($sc.Results.TryDequeue([ref]$item)) { [void]$S.Rows.Add($item); $n++ }
+-                    if ($n -gt 0) {
+-                        if ($S.SortCol -ge 0 -or $txtFil.Text) { & $redraw }
+-                        else {
+-                            $lv.BeginUpdate()
+-                            for ($i = $S.Rows.Count - $n; $i -lt $S.Rows.Count; $i++) { & $addRow $S.Rows[$i] }
+-                            $lv.EndUpdate()
+-                        }
+-                    }
+-                    if ($done) {
+-                        $S.Scan = $null; $S.Busy = $false; $S.Live = $false
+-                        $btnGo.Enabled = $true; $btnStop.Enabled = $false
+-                        $t = ('실시간 {0}건 / 폴더 {1:N0}개 / {2}' -f ($S.Rows.Count - $S.IdxCount), $sc.DirsDone, (Format-FFSec $sc.Seconds))
+-                        if ($S.LiveMsg) { $t = $S.LiveMsg + '   +   ' + $t }
+-                        if ($sc.Skipped -gt 0) { $t += (' · 접근 불가 {0:N0}' -f $sc.Skipped) }
+-                        if ($sc.Stop -and -not $sc.MaxReached) { $t += ' (중지됨)' }
+-                        if ($sc.MaxReached) { $t += ' (최대 건수 도달)' }
+-                        $st1.Text = $t + $S.CovText + $S.Note
+-                    }
+-                    else {
+-                        $st1.Text = ('실시간 검색 중... {0}건 | 폴더 {1:N0}개 | {2}' -f $S.Rows.Count, $sc.DirsDone, (Format-FFSec $sc.Seconds))
+-                    }
+-                }
+-                # 백그라운드 색인 · 불러오기
+-                foreach ($m in (Update-FFLoads)) { $S.Msg = $m }
+-                $S.Tick++
+-                if (($S.Tick % 3) -eq 0) { & $idxStatus }
+-                if (($S.Tick % 7) -eq 0) { & $refreshNodes }
+-                if ($S.Msg -and -not $S.Busy) { $st1.Text = $S.Msg; $S.Msg = '' }
+-            }
+-            catch {
+-                $st1.Text = "오류: $($_.Exception.Message)"
+-            }
+-        })
+-
+-    # vF8: 배경에서 읽은 하위 폴더 목록을 트리에 반영한다 (읽는 중인 것이 있을 때만 돈다)
+-    $dirTimer = New-Object Windows.Forms.Timer
+-    $dirTimer.Interval = 60
+-    $dirTimer.Add_Tick({
+-            try {
+-                foreach ($l in @($S.DirLoads)) {
+-                    if (-not $l.Job.Done) { continue }
+-                    $S.DirLoads.Remove($l)
+-                    & $finishLoad $l.Node $l.Job
+-                }
+-                if ($S.DirLoads.Count -eq 0) { $dirTimer.Stop() }
+-            }
+-            catch {
+-                $S.DirLoads.Clear()
+-                $dirTimer.Stop()
+-                $st1.Text = "오류: $($_.Exception.Message)"
+-            }
+-        })
+-
+-    # ---- 초기화 ----
+-    & $buildTree
+-    & $loadUi
+-    $S.Dirty = $true
+-    & $markSel
+-    $F.KeyPreview = $true
+-    $F.Add_KeyDown({
+-        param($sender, $e)
+-        if ($e.Control -and $e.KeyCode -eq 'L') { $e.SuppressKeyPress = $true; [void]$cmbP.Focus(); $cmbP.SelectAll() }
+-        if ($e.Control -and $e.KeyCode -eq 'F') { $e.SuppressKeyPress = $true; [void]$txtQ.Focus(); $txtQ.SelectAll() }
+-        if ($e.KeyCode -eq 'Escape' -and !$S.Busy) { $e.SuppressKeyPress = $true; $F.Close() }
+-    })
+-    $F.Add_Shown({
+-        if ($NKInitialQuery) { $txtQ.Text = $NKInitialQuery }
+-        if ($NKInitialFolder) { $cmbP.Text = $NKInitialFolder }
+-        [void]$txtQ.Focus()
+-        $txtQ.SelectAll()
+-        $timer.Start()
+-        $st1.Text = 'Enter 검색 · 공백=AND, "구문", OR, -제외 · 결과를 두 번 클릭하면 네칸에서 위치 열기'
+-    })
+-    $F.Add_FormClosing({
+-        param($sender,$e)
+-        if ($S.Busy -and !$S.Live) { $e.Cancel = $true; return }
+-        if ($S.Scan) { $S.Scan.Stop = $true }
+-    })
+-    [void]$F.ShowDialog($script:NKForm)
+-    } catch {
+-        throw "FindAll 실행 오류 ($($_.InvocationInfo.ScriptLineNumber)행) $($_.Exception.Message)"
+-    } finally {
+-        if ($S.Scan) { $S.Scan.Stop = $true }
+-        foreach ($item in @($timer,$dirTimer,$tip,$cm,$tcm,$F,$font)) {
+-            if ($item) { $item.Dispose() }
+-        }
+-        if ($S.Helper) { [NeKanVF9Tree.DirList]::ClearCache() }
+-    }
++function Receive-NKLinkRequest {
++    $now = [datetime]::UtcNow
++    if ($script:NKLinkCheckAt -and $script:NKLinkCheckAt -gt $now) { return }
++    $script:NKLinkCheckAt = $now.AddMilliseconds(300)
++    $r = Read-NKLinkFile 'to-nekan.json'
++    if (!$r) { return }
++    $form = $script:NKForm
++    if ($form) {
++        if ($form.WindowState -eq 'Minimized') { $form.WindowState = 'Normal' }
++        $form.TopMost = $true; $form.TopMost = $false
++        $form.Activate()
+     }
++    Open-NKPickedPath $script:NKSession.Active ([string]$r.path) ([bool]$r.isDir)
++    Set-NKNotice "FindAll에서 보낸 위치: $($r.path)"
+ }
+ 
+ # Controller.ps1
+@@ -6687,6 +4204,7 @@
+         try { Write-NKSession $script:NKFile $script:NKSession }
+         catch { Set-NKNotice "세션 저장 실패 · $($_.Exception.Message)" }
+     }
++    try { Receive-NKLinkRequest } catch { }
+ }
+ 
+ function Start-NeKan {
+@@ -7027,6 +4545,35 @@
+                     if ($name -like '*.html' -and $script:NKHelpFiles[$name].IndexOf('</html>') -lt 0) { throw "자세한 도움말 내용 오류 ($name)" }
+                 }
+             } finally { if ([IO.Directory]::Exists($helpDir)) { [IO.Directory]::Delete($helpDir, $true) } }
++            $ffText = Get-NKFindAllText
++            $tk = $null; $er = $null
++            [void][Management.Automation.Language.Parser]::ParseInput($ffText,[ref]$tk,[ref]$er)
++            if ($er.Count) { throw "FindAll 원본 구문 오류 ($($er.Count)개)" }
++            if ($ffText.IndexOf('function ffgui') -lt 0 -or $ffText.IndexOf('FindAll vF9.3') -lt 0) { throw 'FindAll 원본 내용 오류' }
++            if (!@($ffText -split "`r`n" | Where-Object { $_.StartsWith("'@") }).Count) { throw 'FindAll 원본 복원 오류' }
++            $ffDir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'NeKan-SelfTest-' + [guid]::NewGuid())
++            try {
++                $ffPath = Export-NKFindAll $ffDir
++                if ([IO.File]::ReadAllText($ffPath) -cne $ffText) { throw 'FindAll 꺼내기 내용 오류' }
++                $ffTime = [IO.File]::GetLastWriteTimeUtc($ffPath)
++                Start-Sleep -Milliseconds 50
++                [void](Export-NKFindAll $ffDir)
++                if ([IO.File]::GetLastWriteTimeUtc($ffPath) -ne $ffTime) { throw 'FindAll 꺼내기 중복 쓰기 오류' }
++                $script:NKLinkDirOverride = [IO.Path]::Combine($ffDir,'link')
++                Write-NKLinkFile 'x.json' @{ path = 'C:\a b\c.txt'; isDir = $false }
++                $lr = Read-NKLinkFile 'x.json'
++                if (!$lr -or $lr.path -ne 'C:\a b\c.txt' -or $lr.isDir -ne $false) { throw '연동 파일 읽기 오류' }
++                if ([IO.File]::Exists([IO.Path]::Combine($script:NKLinkDirOverride,'x.json'))) { throw '연동 파일 삭제 오류' }
++                if ($null -ne (Read-NKLinkFile 'x.json')) { throw '연동 파일 중복 읽기 오류' }
++                $old = @{ path = 'C:\x'; isDir = $true; time = [datetime]::UtcNow.AddMinutes(-2).ToString('o') } | ConvertTo-Json -Compress
++                [IO.File]::WriteAllText([IO.Path]::Combine($script:NKLinkDirOverride,'x.json'),$old)
++                if ($null -ne (Read-NKLinkFile 'x.json')) { throw '오래된 연동 파일 무시 오류' }
++                $fa = New-NKFindAllArguments "C:\it's\FindAll.ps1"
++                if ($fa.IndexOf("'C:\it''s\FindAll.ps1'") -lt 0 -or ($fa.ToCharArray() | Where-Object { $_ -eq '"' }).Count -ne 2) { throw 'FindAll 실행 인자 오류' }
++            } finally {
++                $script:NKLinkDirOverride = $null
++                if ([IO.Directory]::Exists($ffDir)) { [IO.Directory]::Delete($ffDir, $true) }
++            }
+         } finally {
+             if ($script:NKSharedTree) { $script:NKSharedTree.Menu.Dispose() }
+             foreach ($v in $script:NKViews) { if ($v.TreeInfo) { $v.TreeInfo.Menu.Dispose() } }
