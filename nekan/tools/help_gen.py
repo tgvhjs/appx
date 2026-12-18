@@ -5,7 +5,7 @@ import os, sys
 OUT = sys.argv[1]
 HELP = os.path.join(OUT, 'help')
 os.makedirs(HELP, exist_ok=True)
-VERSION = '2.8'
+VERSION = '2.8.1'
 
 CSS = r"""
 :root { --navy:#1f3a5f; --accent:#2f6fb2; --light:#eef3f9; --line:#d5dde8; --warn:#fff4e0; --ok:#e9f6ec; }
